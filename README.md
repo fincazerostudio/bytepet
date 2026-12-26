@@ -17,12 +17,16 @@ nothing to install.
 You can also tap the icons and the screen, or use the A, B and C keys.
 
 - **Feed** it rice for food, or cookies for fun. Five cookies too close together cause a tummy ache.
-- **Play** Catch (grab packets, dodge bugs) or the Quiz (IT support and security questions).
+- **Play** Catch (grab packets, dodge bugs), Left or Right (the 1996 game) or the Quiz (IT support and security questions).
 - **Clean** up, give **medicine** when it is sick, and turn off the **light** at bedtime (11 PM).
+- **Discipline** it when it calls for no reason. Scolding it when it did nothing wrong costs a heart.
 - When the bell lights up, it needs you.
+- Press B with nothing selected for the clock. Press A and C together to turn the sound on or off.
 - Time passes while the page is closed. Press **Pause** if you are going away.
 
-It grows from Bit to Nibble (1 hour) to Byte (1 day) to an adult (3 days). There are three adults.
+It grows from Bit to Nibble (1 hour), then a teen (1 day), then an adult (3 days). There are two
+teens, six adults and one secret character. Which one you get depends on your care, its manners
+and its quiz score. The sticker album remembers everyone you have raised.
 
 ## How the code is organised
 
@@ -38,12 +42,13 @@ The files are split by job, so each one can be understood on its own.
 | `js/screen.js` | Draws dots on the little LCD |
 | `js/save.js` | Remembers the pet |
 | `js/main.js` | Connects the buttons, the rules and the screen |
+| `img/room.webp` | The homelab room behind the toy, from the first version |
 | `tests/pet.test.js` | Checks that the rules work |
 
 Good first changes to try:
 
 1. Add a question to `js/quiz.js`.
-2. Change `--shell` in `style.css`.
+2. Change a shell's `--main` colour in `style.css`.
 3. Change `food: 75` in `js/pet.js` to make a Nibble hungrier or calmer.
 
 ## Running the tests

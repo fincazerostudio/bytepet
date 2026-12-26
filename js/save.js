@@ -18,8 +18,8 @@ const Save = (() => {
     const good = data && data.version === 1 && typeof data.name === 'string' &&
       Number.isFinite(data.lastTick) && Number.isFinite(data.savedAt) &&
       Number.isFinite(data.hatchAt) && typeof data.clock === 'object' && data.clock !== null &&
-      (data.stage === 'gone' || SPRITES[data.form]);
-    return good ? data : null;
+      (data.stage === 'gone' || Object.hasOwn(SPRITES, data.form));
+    return good ? Pet.upgrade(data) : null;
   }
 
   function load() {

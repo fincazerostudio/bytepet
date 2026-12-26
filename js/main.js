@@ -6,12 +6,12 @@
 */
 {
   const $ = (id) => document.getElementById(id);
-  const MENU = ['feed', 'light', 'play', 'medicine', 'clean', 'stats'];
-  const LABELS = { feed: 'Feed', light: 'Light', play: 'Play', medicine: 'Medicine', clean: 'Clean', stats: 'Stats' };
+  const MENU = ['feed', 'light', 'play', 'medicine', 'clean', 'stats', 'scold'];
+  const LABELS = { feed: 'Feed', light: 'Light', play: 'Play', medicine: 'Medicine', clean: 'Clean', stats: 'Health meter', scold: 'Discipline' };
   // Two icons open a small menu. Each line is [what to run, title, note, picture].
   const LISTS = {
     feed: [['meal', 'RICE BOWL', '+1 FOOD', 'meal'], ['snack', 'COOKIE', '+1 FUN', 'snack']],
-    play: [['catch', 'CATCH', 'DODGE BUGS', 'packet'], ['quiz', 'QUIZ', 'GET SMART', 'note']],
+    play: [['catch', 'CATCH', 'DODGE BUGS', 'packet'], ['guess', 'LEFT OR RIGHT', 'THE CLASSIC', 'arrow'], ['quiz', 'QUIZ', 'GET SMART', 'note']],
   };
   const LANES = [16, 40, 64]; // the three columns of the catch game
   const ROUNDS = 3;
@@ -20,11 +20,13 @@
   const stored = Save.load();
   let pet = stored || Pet.create(Date.now());
   let touched = Boolean(stored);  // false until you do something with a new egg
-  let mode = 'home';     // home, feed, play, stats, quiz or catch
+  let mode = 'home';     // home, feed, play, stats, clock, quiz, catch or guess
   let icon = -1;         // which icon is highlighted, -1 for none
   let row = 0;           // which line of a menu is highlighted
   let quiz = null;       // the quiz being played, if any
   let game = null;       // the catch game being played, if any
+  let guess = null;      // the left or right game being played, if any
+  let calling = false;   // was the pet calling a moment ago?
   let anim = null;       // { name, left } while an animation plays
   let frame = 1;
   let lastForm = pet.form;
@@ -75,7 +77,7 @@
     mode = 'home';
     anim = null;
     if (name === 'feed') { mode = 'feed'; say('Rice fills food. A cookie adds fun.'); beep(660); }
-    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance.`); beep(660); }
+    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance. Press A for the next page.`); beep(660); }
     else if (name === 'play') { if (canPlay()) { mode = 'play'; say('Pick a game.'); beep(660); } }
     else act(name);
     render();
@@ -86,6 +88,7 @@
     mode = 'home';
     if (name === 'quiz') startQuiz();
     else if (name === 'catch') startCatch();
+    else if (name === 'guess') startGuess();
     else return act(name);
     render();
   }
@@ -135,7 +138,32 @@
     act('finishCatch', score);
   }
 
-  /* ---------- game 2: the quiz ---------- */
+  /* ---------- game 2: left or right, as on the 1996 original ---------- */
+  function startGuess() {
+    mode = 'guess';
+    guess = { round: 1, right: 0, turn: 0, won: false };
+    say('Which way will it look? A is left, B is right. Win 3 of 5.');
+    beep(523, 784);
+  }
+
+  function makeGuess(side) {
+    if (guess.turn) return; // still showing the last answer
+    guess.turn = Math.random() < 0.5 ? -1 : 1;
+    guess.won = guess.turn === side;
+    if (guess.won) { guess.right++; beep(988, 1319); } else beep(330, 220);
+    render();
+    const current = guess;
+    setTimeout(() => {
+      if (guess !== current) return; // the game was stopped in the meantime
+      guess.turn = 0;
+      if (++guess.round <= 5) return render();
+      const { right } = guess;
+      goHome();
+      act('finishGuess', right, 5);
+    }, 1100);
+  }
+
+  /* ---------- game 3: the quiz ---------- */
   function startQuiz() {
     const deck = [...QUESTIONS];
     const picked = [];
@@ -171,12 +199,17 @@
 
   function goHome() {
     if (game) clearInterval(game.timer);
-    mode = 'home'; quiz = null; game = null; icon = -1;
+    mode = 'home'; quiz = null; game = null; guess = null; icon = -1;
   }
 
   /* ---------- the three buttons ---------- */
   function press(button) {
-    if (pet.stage === 'egg') return act('warmEgg');
+    if (mode === 'clock') { goHome(); beep(440); return render(); }
+    if (pet.stage === 'egg' && button !== 'B') return act('warmEgg');
+    if (mode === 'guess') {
+      if (button === 'C') { goHome(); say('Game stopped.'); beep(440); return render(); }
+      return makeGuess(button === 'A' ? -1 : 1);
+    }
     if (mode === 'catch') {
       if (button === 'B') { goHome(); say('Game stopped.'); beep(440); return render(); }
       return moveCatch(button === 'A' ? -1 : 1);
@@ -187,13 +220,17 @@
     }
     if (button === 'C') { goHome(); say(greeting()); beep(440); return render(); }
     if (LISTS[mode]) {
-      if (button === 'A') { row = 1 - row; beep(660); return render(); }
+      if (button === 'A') { row = (row + 1) % LISTS[mode].length; beep(660); return render(); }
       return choose(row);
     }
-    if (mode === 'stats') { goHome(); return render(); }
+    if (mode === 'stats') { row = 1 - row; beep(660); return render(); }
     if (button === 'A') { icon = (icon + 1) % MENU.length; say(LABELS[MENU[icon]] + '. Press B to choose it.'); beep(660); return render(); }
     if (icon >= 0) return openIcon(MENU[icon]);
-    say('Press A to pick an icon first, or tap one.');
+    // B with nothing picked shows the clock, like the real one.
+    mode = 'clock';
+    say('The time. Press any button to go back.');
+    beep(660);
+    render();
   }
 
   // Tapping the screen itself also works.
@@ -201,14 +238,17 @@
     const area = Screen.canvas.getBoundingClientRect();
     const y = (event.clientY - area.top) / area.height * Screen.H;
     if (pet.stage === 'egg') return act('warmEgg');
-    if (mode === 'catch') return moveCatch(event.clientX < area.left + area.width / 2 ? -1 : 1);
-    if (LISTS[mode]) return choose(y < 36 ? 0 : 1);
+    const side = event.clientX < area.left + area.width / 2 ? -1 : 1;
+    if (mode === 'clock') { goHome(); return render(); }
+    if (mode === 'catch') return moveCatch(side);
+    if (mode === 'guess') return makeGuess(side);
+    if (LISTS[mode]) return choose(Math.max(0, Math.min(LISTS[mode].length - 1, Math.floor((y - 11) / 17))));
     if (mode === 'quiz') {
       if (quiz.answer !== null) return nextQuestion();
       if (y >= 28) answerQuiz(y < 43 ? 0 : 1);
       return;
     }
-    if (mode === 'stats') { goHome(); return render(); }
+    if (mode === 'stats') { row = 1 - row; return render(); }
     // Show what it needs first. If it needs nothing, tapping pets it.
     if (Pet.need(pet, Date.now()) || pet.stage === 'gone' || Pet.isAsleep(pet, Date.now())) { say(greeting()); return render(); }
     act('cuddle');
@@ -217,7 +257,7 @@
   function greeting() {
     const now = Date.now();
     if (pet.stage === 'egg') return 'An egg! Tap the screen to keep it warm.';
-    if (pet.stage === 'gone') return `${pet.name} packed a little bag and left. You can start a new egg below.`;
+    if (pet.stage === 'gone') return `${pet.name} packed a little bag and left at age ${pet.years}. You can start a new egg below.`;
     if (pet.paused) return `${pet.name} is on pause.`;
     if (Pet.need(pet, now)) return Pet.need(pet, now);
     if (Pet.isAsleep(pet, now)) return `${pet.name} is fast asleep.`;
@@ -238,21 +278,21 @@
     const S = Screen;
     const asleep = Pet.isAsleep(pet, now);
     if (pet.stage === 'gone') {
-      S.draw(PROPS.note, 34, 18);
-      S.centered('THANK YOU', 36);
-      S.centered('LOVE, ' + pet.name, 45);
+      S.draw(PROPS.note, 26, 8);
+      S.centered('AGE ' + pet.years, 25);
+      S.centered('LOVE, ' + pet.name, 34);
       return;
     }
     if (asleep && !pet.lights) {
       S.clear(2);
       const z = frame % 4;
-      S.text('Z', 48, 30 - z, 0); S.text('Z', 54, 22 - z, 1); S.text('Z', 60, 14 - z, 0);
-      S.creature(pet.form, 34, S.FLOOR, 'sleep', 1);
+      S.text('Z', 45, 24 - z, 0); S.text('Z', 51, 16 - z, 1); S.text('Z', 57, 8 - z, 0);
+      S.creature(pet.form, 30, S.FLOOR, 'sleep', 1);
       return;
     }
     S.room(frame, new Date(now).getHours());
     const step = asleep || pet.sick || pet.paused || anim || calm.matches ? 0 : [0, 1, 2, 3, 3, 2, 1, 0, -1, -2, -2, -1][Math.floor(frame / 2) % 12];
-    let x = 38 + step * 2, y = S.FLOOR;
+    let x = 32 + step * 2, y = S.FLOOR;
     if (!calm.matches && !pet.paused) {
       if (anim?.name === 'happy') y -= frame % 2 * 5;
       else if (anim?.name === 'no') x += frame % 2 ? 2 : -2;
@@ -260,40 +300,80 @@
       else if (!asleep && pet.stage !== 'egg') y -= frame % 2;
     }
     if (pet.stage === 'egg') { S.creature('egg', x, S.FLOOR, 'ok', frame); return; }
-    for (let i = 0; i < pet.poops; i++) S.draw(PROPS.poop, 71 - (i % 2) * 9, i < 2 ? 51 : 43);
+    for (let i = 0; i < pet.poops; i++) S.draw(PROPS.poop, 56 - (i % 2) * 8, i < 2 ? 39 : 32);
     S.creature(pet.form, x, y, mood(now), frame);
-    if (asleep) S.text('ZZZ', 50, 26);
-    if (pet.sick && !asleep) S.draw(PROPS.skull, 52, 27);
-    if (PROPS[anim?.name]) S.draw(PROPS[anim.name], 18, 47);
-    if (anim?.name === 'happy') { S.draw(PROPS.heart, 20, 26); S.draw(PROPS.heart, 53, 29); }
-    if (anim?.name === 'clean') S.box(76 - (5 - anim.left) * 16, 0, 3, S.H, 2);
-    if (pet.paused) { S.box(23, 2, 29, 9, 2); S.text('PAUSED', 26, 4, 0); }
+    const head = S.FLOOR - SPRITES[pet.form].half.length;
+    if (asleep) S.text('ZZZ', 46, head - 4 + frame % 2);
+    if (pet.sick && !asleep) S.draw(PROPS.skull, 47, 22);
+    if (['meal', 'snack', 'medicine'].includes(anim?.name)) S.draw(PROPS[anim.name], 9, 36);
+    if (anim?.name === 'happy') { S.draw(PROPS.heart, 17, head - 5 + frame % 2); S.draw(PROPS.heart, 45, head - 2 - frame % 2); }
+    if (anim?.name === 'scold') { S.box(16, 3, 31, 9, 2); S.text('LISTEN!', 18, 5, 0); }
+    // A thought bubble shows what is on its mind.
+    const wish = pet.fussing ? 'fuss' : pet.food <= 1 ? 'food' : pet.fun <= 1 ? 'fun' : null;
+    if (wish && !anim && !asleep && !pet.sick && !pet.paused && frame % 12 < 8) {
+      S.draw(PROPS.bubble, x + 6, Math.max(0, head - 12));
+      S.draw(PROPS.minis[wish], x + 9, Math.max(0, head - 12) + 2);
+    }
+    if (anim?.name === 'clean') S.box(60 - (5 - anim.left) * 13, 0, 3, S.H, 2);
+    if (pet.paused) { S.box(16, 2, 27, 9, 2); S.text('PAUSED', 18, 4, 0); }
   }
 
   function drawMenu() {
     const S = Screen;
     S.centered(mode === 'feed' ? 'FEED ' + pet.name : 'PLAY A GAME', 4);
     LISTS[mode].forEach(([, label, note, picture], i) => {
-      const y = 15 + i * 24;
-      if (row === i) S.text('>', 4, y + 7);
-      S.draw(PROPS[picture], 12, y + 5);
-      S.text(label, 28, y + 3);
-      S.text(note, 28, y + 11, 1);
+      const y = 11 + i * 17;
+      if (row === i) S.text('>', 3, y + 6);
+      S.draw(PROPS[picture], 10 + Math.floor((11 - PROPS[picture][0].length) / 2), y + 8 - Math.floor(PROPS[picture].length / 2));
+      S.text(label, 25, y + 2);
+      S.text(note, 25, y + 9, 1);
     });
   }
 
   function drawStats() {
     const S = Screen;
     S.centered(pet.name, 3);
+    S.text(`${row + 1}/2`, 66, 3, 1);
     S.box(4, 10, 72, 1, 1);
+    if (row === 1) return drawMoreStats();
     [['FOOD', pet.food], ['FUN', pet.fun]].forEach(([label, hearts], j) => {
       S.text(label, 6, 15 + j * 9);
       for (let i = 0; i < Pet.MAX_HEARTS; i++) S.draw(i < hearts ? PROPS.heart : PROPS.noHeart, 40 + i * 8, 15 + j * 9);
     });
-    [['STAGE', Pet.NAMES[pet.form]], ['AGE', Pet.ageText(pet)], ['SMARTS', pet.smarts], ['RECORD', pet.best]].forEach(([label, value], j) => {
-      S.text(label, 6, 33 + j * 8);
-      S.text(value, 40, 33 + j * 8);
+    S.text('MANNERS', 6, 33);
+    S.box(40, 33, 32, 5, 2); S.box(41, 34, 30, 3, 0);
+    S.box(41, 34, Math.round(pet.discipline * 0.3), 3, 2);
+    [['AGE', pet.years + (pet.years === 1 ? ' YEAR' : ' YEARS')], ['WEIGHT', pet.weight]].forEach(([label, value], j) => {
+      S.text(label, 6, 42 + j * 9);
+      S.text(value, 40, 42 + j * 9);
     });
+  }
+
+  function drawMoreStats() {
+    [['STAGE', Pet.NAMES[pet.form]], ['SMARTS', pet.smarts], ['RECORD', pet.best], ['ALBUM', `${pet.album.length}/${Object.keys(SPRITES).length}`]].forEach(([label, value], j) => {
+      Screen.text(label, 6, 16 + j * 11);
+      Screen.text(value, 40, 16 + j * 11);
+    });
+  }
+
+  function drawClock(now) {
+    const time = new Date(now);
+    const hour = String(time.getHours() % 12 || 12);
+    const words = `${hour}:${String(time.getMinutes()).padStart(2, '0')}`;
+    Screen.centered('TIME', 10, 1);
+    Screen.bigText(words, hour.length > 1 ? 12 : 18, 22);
+    Screen.centered(time.getHours() < 12 ? 'AM' : 'PM', 46);
+  }
+
+  function drawGuess() {
+    const S = Screen;
+    S.text(`ROUND ${guess.round}`, 3, 2);
+    S.text(`WINS ${guess.right}`, 53, 2);
+    S.box(0, S.FLOOR, S.W, 1, 2);
+    const { turn } = guess;
+    S.creature(pet.form, 40 + turn * 14, S.FLOOR, turn ? (guess.won ? 'happy' : 'ok') : 'ok', turn ? 1 : frame);
+    if (turn) S.centered(guess.won ? 'YOU GOT IT!' : 'FOOLED YOU!', 16);
+    else { S.text('A LEFT', 3, 16 + frame % 2); S.text('RIGHT B', 50, 16 + frame % 2); S.text('?', 39, 24 + frame % 2); }
   }
 
   function drawCatch() {
@@ -328,23 +408,41 @@
 
   function render() {
     const now = Date.now();
-    Screen.clear();
+    Screen.view(mode === 'home' ? 'room' : 'words');
     if (LISTS[mode]) drawMenu();
     else if (mode === 'catch') drawCatch();
     else if (mode === 'stats') drawStats();
+    else if (mode === 'clock') drawClock(now);
+    else if (mode === 'guess') drawGuess();
     else if (mode === 'quiz') drawQuiz();
     else drawHome(now);
     Screen.paint();
 
     MENU.forEach((name, i) => $('icon-' + name).classList.toggle('on', i === icon));
-    $('call').classList.toggle('on', Boolean(Pet.need(pet, now)));
+    const need = Boolean(Pet.need(pet, now));
+    $('call').classList.toggle('on', need);
+    $('toy').classList.toggle('calling', need && mode === 'home');
     $('pause').textContent = pet.paused ? 'Resume' : 'Pause';
     $('sound').textContent = sound ? 'Sound is on' : 'Sound is off';
     $('sound').setAttribute('aria-pressed', sound);
     document.documentElement.dataset.shell = pet.shell;
     document.querySelectorAll('[name=shell]').forEach((r) => { r.checked = r.value === pet.shell; });
     if (document.activeElement !== $('name')) $('name').value = pet.name;
+    renderAlbum();
     renderPeek(now);
+  }
+
+  /* ---------- the album: every character, hidden until you raise it ---------- */
+  let albumShown = '';
+  function renderAlbum() {
+    const found = pet.album.join();
+    if (found === albumShown) return;
+    albumShown = found;
+    $('album').innerHTML = Object.keys(SPRITES).map((form) => {
+      const known = pet.album.includes(form);
+      return `<li class="${known ? 'known' : ''}">${Screen.spriteSvg(form, !known)}<span>${known ? Pet.NAMES[form] : form === 'root' ? 'Secret' : 'Not yet'}</span></li>`;
+    }).join('');
+    $('album-count').textContent = `${pet.album.length} of ${Object.keys(SPRITES).length} found`;
   }
 
   /* ---------- the "peek inside" table: the pet's real variables ---------- */
@@ -352,13 +450,24 @@
     ['stage', () => pet.stage, 'How grown up it is. Data has sizes too: bit, nibble, byte.'],
     ['food', () => pet.food, 'Hearts from 0 to 4. Goes down as time passes.'],
     ['fun', () => pet.fun, 'Hearts from 0 to 4. Games and cookies raise it.'],
+    ['discipline', () => pet.discipline, 'Up 25 when you scold it for a false alarm.'],
+    ['fussing', () => pet.fussing, 'True when it calls but nothing is wrong.'],
     ['poops', () => pet.poops, 'Three or more for three hours makes it sick.'],
     ['sick', () => pet.sick, 'A boolean: it can only be true or false.'],
     ['asleep', (now) => Pet.isAsleep(pet, now), 'Not saved. Worked out from the clock, 11 PM to 8 AM.'],
-    ['smarts', () => pet.smarts, 'Quiz answers right so far. 15 or more helps it become a Guardian.'],
+    ['smarts', () => pet.smarts, 'Quiz answers right so far. One of the things that decides which adult you get.'],
     ['mistakes', () => pet.mistakes, 'Goes up when a need is ignored for too long.'],
     ['lastTick', () => new Date(pet.lastTick).toLocaleTimeString(), 'When the rules last ran. This is how it ages while the page is closed.'],
   ];
+  const HELP = {
+    feed: 'Rice fills food, cookies add fun.', light: 'Turn it off at bedtime, 11 PM.',
+    play: 'Catch, Left or Right, and a quiz.', medicine: 'For when the skull appears.',
+    clean: 'Three messes make it sick.', stats: 'Hearts, manners, age and more.',
+    scold: 'Only when it calls for no reason.', call: 'Lights up when it needs you.',
+  };
+  $('guide').innerHTML = Object.entries(HELP).map(([name, words]) =>
+    `<div><dt>${Screen.iconSvg(ICONS[name])}${LABELS[name] || 'Attention'}</dt><dd>${words}</dd></div>`).join('');
+
   const peekBody = $('peek');
   for (const [name, , meaning] of PEEK) {
     const line = peekBody.insertRow();
@@ -390,6 +499,10 @@
       else { anim = { name: 'happy', left: 8 }; beep(523, 659, 784, 1047); }
       lastForm = pet.form;
     }
+    // Beep when it starts calling.
+    const need = Boolean(Pet.need(pet, Date.now()));
+    if (need && !calling && mode === 'home') { say(greeting()); beep(1047, 1047, 1047); }
+    calling = need;
     render();
   }
 
@@ -411,12 +524,39 @@
     button.addEventListener('click', () => openIcon(name));
   });
   $('call').innerHTML = Screen.iconSvg(ICONS.call);
-  for (const letter of 'ABC') $('btn-' + letter).addEventListener('click', () => press(letter));
+  // A and C together turn the sound on or off, like the real one.
+  const held = new Set();
+  function hold(letter) {
+    held.add(letter);
+    if (held.has('A') && held.has('C')) { toggleSound(); return true; }
+    return false;
+  }
+  for (const letter of 'ABC') {
+    const button = $('btn-' + letter);
+    let both = false;
+    button.addEventListener('pointerdown', () => { both = hold(letter); });
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(end, () => held.delete(letter));
+    button.addEventListener('click', () => { if (both) both = false; else press(letter); });
+  }
+  document.addEventListener('keyup', (event) => held.delete(event.key.toUpperCase()));
+  window.addEventListener('blur', () => held.clear());
+
+  // The toy leans a little towards the mouse, so the plastic catches the light.
+  const toy = $('toy');
+  if (!calm.matches && matchMedia('(hover: hover)').matches) {
+    toy.parentElement.addEventListener('pointermove', (event) => {
+      const area = toy.getBoundingClientRect();
+      toy.style.setProperty('--lean-x', ((event.clientX - area.left) / area.width - 0.5).toFixed(3));
+      toy.style.setProperty('--lean-y', ((event.clientY - area.top) / area.height - 0.5).toFixed(3));
+    });
+    toy.parentElement.addEventListener('pointerleave', () => { toy.style.setProperty('--lean-x', 0); toy.style.setProperty('--lean-y', 0); });
+  }
+
   Screen.canvas.addEventListener('click', tapScreen);
   document.addEventListener('keydown', (event) => {
     if (event.target.matches('input') || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
     const letter = event.key.toUpperCase();
-    if ('ABC'.includes(letter)) press(letter);
+    if ('ABC'.includes(letter)) { if (!hold(letter)) press(letter); }
     else if (mode === 'catch' && letter === 'ARROWLEFT') moveCatch(-1);
     else if (mode === 'catch' && letter === 'ARROWRIGHT') moveCatch(1);
   });
@@ -430,18 +570,21 @@
   document.querySelectorAll('[name=shell]').forEach((r) => r.addEventListener('change', () => { pet.shell = r.value; save(); render(); }));
   $('pause').addEventListener('click', () => { goHome(); act('pause'); });
   $('skip').addEventListener('click', () => { goHome(); act('skipHour'); });
-  $('sound').addEventListener('click', () => {
+  $('sound').addEventListener('click', toggleSound);
+  function toggleSound() {
     sound = !sound;
     try { localStorage.setItem('bytepet-sound', sound ? 'on' : 'off'); } catch { /* fine */ }
+    say(sound ? 'Sound on.' : 'Sound off.');
     beep(880);
     render();
-  });
+  }
   // Starting over needs a second click, because it cannot be undone.
   $('restart').addEventListener('click', () => { $('confirm').hidden = false; $('restart-yes').focus(); });
   $('restart-no').addEventListener('click', () => { $('confirm').hidden = true; $('restart').focus(); });
   $('restart-yes').addEventListener('click', () => {
     $('confirm').hidden = true;
-    pet = Pet.create(Date.now(), 'Byte', pet.shell);
+    const { shell, album, best } = pet; // these outlive the pet
+    pet = { ...Pet.create(Date.now(), 'Byte', shell), album, best };
     lastForm = 'egg';
     goHome();
     save();

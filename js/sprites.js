@@ -4,42 +4,69 @@
   Each picture is made of text. One letter is one dot on the screen:
     #  dark     +  grey     o  blank, but hides what is behind it     .  see-through
   Creatures are symmetrical, so only the LEFT half is drawn here. The code in
-  screen.js mirrors it. Change a letter, refresh the page, and the pet changes.
+  screen.js mirrors it. ink holds the two colours used in the sticker album.
+  Change a letter, refresh the page, and the pet changes.
 */
 const SPRITES = {
-  egg: { half: [
+  egg: { ink: ['#fff3d6', '#ff8a5c'], half: [
     '......###', '....##ooo', '...#ooooo', '..#oooo++', '..#ooo+++', '.#oooo+++', '.#ooooo++',
     '.#ooooooo', '#oo+ooooo', '#o+++oooo', '#o+++oooo', '#oo+ooo++', '#oooooo++', '#oooooooo',
     '.#ooooooo', '.#ooooooo', '..#oooooo', '...##oooo', '.....####'] },
 
-  bit: { eyes: 4, gap: 2, small: true, half: [
+  bit: { ink: ['#ffffff', '#ff9db8'], eyes: 4, gap: 2, small: true, half: [
     '....###', '..##ooo', '.#ooooo', '#oooooo', '#oooooo', '#oooooo', '#o+oooo', '#oooooo', '.#ooooo', '..#####'] },
 
-  nibble: { eyes: 9, gap: 3, half: [
+  nibble: { ink: ['#ffd84d', '#ff8f3f'], eyes: 9, gap: 3, half: [
     '........#', '.......#+', '.......#+', '........#', '.....####', '...##oooo', '..#oooooo', '.#ooooooo',
     '.#ooooooo', '#oooooooo', '#oooooooo', '#oooooooo', '#o++ooooo', '#o++ooooo', '.#ooooooo', '..##ooooo',
     '....#####', '...###...'] },
 
-  byte: { eyes: 7, gap: 4, half: [
+  byte: { ink: ['#ffb0c4', '#e8557f'], eyes: 7, gap: 4, half: [
     '..##......', '.#++#.....', '.#+++#....', '.#+++o####', '..#ooooooo', '.#oooooooo', '#ooooooooo', '#ooooooooo',
     '#ooooooooo', '#ooooooooo', '#o++oooooo', '.#++oooooo', '..##oooooo', '...#######', '..#ooooo++', '.#+oooo+++',
     '.#+oooo+++', '..##oooo++', '...#oooooo', '...#######', '...####...'] },
 
-  guardian: { eyes: 9, gap: 4, half: [
+  cache: { ink: ['#ffe2c2', '#7a4a2b'], eyes: 8, gap: 4, half: [
+    '....#..#..', '...#+##+#.', '.#.#+++++#', '#+##++++++', '.#++++++++', '.#++++#+++', '#+++##o#++', '#+##oooo##',
+    '##oooooooo', '#ooooooooo', '#ooooooooo', '#o++oooooo', '.#++oooooo', '..#ooooooo', '..########', '.#++oo++++',
+    '.#o+oo++++', '..##oo++++', '...#oooooo', '...#######', '..####....'] },
+
+  packet: { ink: ['#fdf6e3', '#e2483d'], eyes: 9, gap: 4, half: [
+    '............', '..##########', '..##oooooooo', '..#o##oooooo', '..#ooo##oooo', '##.#oooo##oo', '#+##oooooo##',
+    '#++#oooooooo', '#o+#oooooooo', '#++#oooooooo', '#o+#oooooooo', '.#+#oooooooo', '.#o#o++ooooo', '..##o++ooooo',
+    '..#ooooooooo', '..#ooooooooo', '..##########', '.....#o#....', '.....#o#....', '....####....'] },
+
+  patch: { ink: ['#d9a066', '#8f5a2f'], eyes: 7, gap: 4, half: [
+    '..###......', '.#+++#.....', '#++o++#####', '#+oo#oooooo', '.###ooooooo', '..#oooooooo', '.#ooooooooo', '.#ooooooooo',
+    '.#ooooooooo', '.#ooooooooo', '.#o++oooooo', '.#o++oooooo', '..#oooooooo', '...########', '..#oo+ooooo', '.#+oo++oo++',
+    '.#+ooo++o++', '.#++ooo++++', '..##oo++o++', '...#o++oooo', '...########', '..#####....'] },
+
+  daemon: { ink: ['#ffc9b0', '#d42a3c'], eyes: 9, gap: 4, half: [
+    '.#.........', '#+#........', '#++#.......', '#+++#.#####', '.#+++#+++++', '..###++++++', '..#++++++++', '.#+++++++++',
+    '.#++ooo++++', '.#+ooooo+oo', '.#+oooooooo', '.#+oooooooo', '.#+oooooooo', '..#ooooooo#', '...##oooooo', '....#######',
+    '..##+++++++', '.#++#+++ooo', '.#++#+++ooo', '..##.#+++oo', '.....######', '....####...'] },
+
+  guardian: { ink: ['#ffe0bd', '#2f7fd1'], eyes: 9, gap: 4, half: [
     '..........##', '.......###++', '.....##+++++', '....#+++++++', '...#++++++++', '..#+++++++++', '..##########',
     '.#oooooooooo', '#ooooooooooo', '#ooooooooooo', '#ooooooooooo', '#ooooooooooo', '#o++oooooooo', '.#++oooooooo',
     '..##oooooooo', '..##########', '.#+ooo#+++++', '.#++oo#++++o', '..##oo#+++oo', '...#oo#++++o', '...#ooo#++++',
     '...#oooo##++', '....########', '....####....'] },
 
-  kernel: { eyes: 8, gap: 3, half: [
+  kernel: { ink: ['#ffd23f', '#f39a1e'], eyes: 8, gap: 3, half: [
     '.....###...', '....#ooo##.', '..##ooooo##', '.#ooooooooo', '#oooooooooo', '#oooooooooo', '.#ooooooooo',
     '.#ooooooooo', '#oooooooooo', '#oooooooooo', '#oooooooooo', '#o++ooooooo', '.#++ooooooo', '..#oooooooo',
     '..##ooo++++', '...#oo+++++', '...#oo+++++', '....#oo++++', '....##ooooo', '......#####', '.....####..'] },
 
-  glitch: { eyes: 8, gap: 4, half: [
+  glitch: { ink: ['#a8f0dc', '#e23fa0'], eyes: 8, gap: 4, half: [
     '.#........', '#+#.....##', '.#+#..##oo', '..#+##oooo', '..#ooooooo', '.#oooooooo', '#ooooooooo', '#ooooooooo',
     '#ooooooooo', '#ooooooooo', '#o+o+ooooo', '.#+o+ooooo', '..#ooooooo', '...#######', '..#oo+oo+o', '.#+ooo+oo+',
     '.#+oo+oo+o', '..##oo+oo+', '...#oooooo', '...#######', '...##.#...'] },
+
+  root: { ink: ['#e8c9a0', '#4f9a4a'], eyes: 10, gap: 4, half: [
+    '....##....##', '...#++#..#++', '...#+++##+++', '....#++++#++', '.##..#+++#++', '#++##.#++#++', '#+++#######+', '.###oooooooo',
+    '..#ooooooooo', '.#oooooooooo', '.#oooooooooo', '#ooooooooooo', '#ooooooooooo', '#oo+++++oooo', '#o+++++++ooo',
+    '.#++++++++++', '.#++++++++++', '..#+++++++++', '..##++++++++', '...#o#++++++', '...#oo#+++++', '..#ooo##++++',
+    '.#oo#ooo##++', '#####o##..##', '....###.....'] },
 };
 
 // These are drawn in full, not mirrored.
@@ -50,6 +77,13 @@ const PROPS = {
   medicine: ['..###..', '..#+#..', '.#####.', '.#ooo#.', '.#o#o#.', '.####..', '.#o#o#.', '.#ooo#.', '.#####.'],
   heart: ['.#.#.', '#####', '#####', '.###.', '..#..'],
   noHeart: ['.#.#.', '#.#.#', '#...#', '.#.#.', '..#..'],
+  minis: {
+    food: ['.....', '.###.', '#####', '#####', '.###.'],
+    fun: ['..###', '..#.#', '..#..', '###..', '###..'],
+    fuss: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
+  },
+  bubble: ['.#########.', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '.###oo####.', '...#o#.....', '....#......'],
+  arrow: ['...#...', '..##...', '.######', '#######', '.######', '..##...', '...#...'],
   skull: ['.#####.', '#ooooo#', '#o#o#o#', '#ooooo#', '.#o#o#.', '..###..'],
   packet: ['#########', '##ooooo##', '#o#ooo#o#', '#oo#o#oo#', '#ooo#ooo#', '#########'],
   bug: ['#..#..#', '.#####.', '##+#+##', '.#####.', '##+#+##', '.#####.', '#.....#'],
@@ -57,7 +91,7 @@ const PROPS = {
   note: ['###########', '#ooooooooo#', '#o#####ooo#', '#ooooooooo#', '#o#######o#', '#ooooooooo#', '#o####oo+o#', '#oooooo+++#', '#ooooooo+o#', '###########'],
 };
 
-// The seven icons around the screen.
+// The eight icons around the screen, the same jobs as on the 1996 original.
 const ICONS = {
   feed: ['#.#.#...##', '#.#.#..###', '#.#.#..###', '#####..###', '.###...###', '..#....##.', '..#....#..', '..#....#..', '..#....#..', '..#....#..'],
   light: ['...####...', '..#....#..', '.#......#.', '.#..##..#.', '.#..##..#.', '..#.##.#..', '...####...', '...####...', '...####...', '....##....'],
@@ -65,6 +99,7 @@ const ICONS = {
   medicine: ['...####...', '...#..#...', '.########.', '.#......#.', '.#..##..#.', '.#.####.#.', '.#.####.#.', '.#..##..#.', '.#......#.', '.########.'],
   clean: ['.......##.', '......##..', '.....##...', '....##....', '..####....', '.######...', '.#######..', '#.#.#.##..', '#.#.#.#...', '#.#.#.....'],
   stats: ['..........', '........##', '........##', '....##..##', '....##..##', '....##..##', '##..##..##', '##..##..##', '##..##..##', '..........'],
+  scold: ['.########.', '#........#', '#...##...#', '#...##...#', '#...##...#', '#........#', '#...##...#', '.###..###.', '...#.#....', '...##.....'],
   call: ['....##....', '...####...', '..######..', '..######..', '..######..', '..######..', '.########.', '##########', '..........', '....##....'],
 };
 

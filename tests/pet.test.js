@@ -15,12 +15,13 @@ function hatched(at = NOON) {
 }
 
 // Check in every so many minutes and fix whatever is wrong.
-function careFor(pet, from, hours, { every = 60, quiz = false } = {}) {
+function careFor(pet, from, hours, { every = 60, quiz = false, scold = false } = {}) {
   let now = from;
   for (let m = 0; m < hours * 60; m += every) {
     now += every * MIN;
     Pet.advance(pet, now);
     if (Pet.isAsleep(pet, now)) { if (pet.lights) Pet.actions.light(pet, now); continue; }
+    if (pet.fussing && scold) Pet.actions.scold(pet, now);
     while (pet.sick) Pet.actions.medicine(pet, now);
     Pet.actions.clean(pet, now);
     while (pet.food < 4) Pet.actions.meal(pet, now);
@@ -87,10 +88,14 @@ test('it sleeps at night, does not get hungry, and can be woken', () => {
   assert.equal(pet.lights, true, 'lights come back on in the morning');
 });
 
-test('good care and good quiz scores raise a Guardian', () => {
+test('good care, manners and quiz scores raise a Guardian, then the secret Root', () => {
   const pet = hatched();
-  careFor(pet, NOON, 73, { quiz: true });
+  const now = careFor(pet, NOON, 73, { every: 30, quiz: true, scold: true });
+  assert.equal(pet.discipline, 100);
   assert.equal(pet.form, 'guardian');
+  careFor(pet, now, 97, { every: 30, quiz: true });
+  assert.equal(pet.form, 'root');
+  assert.deepEqual(pet.album, ['egg', 'bit', 'nibble', 'byte', 'guardian', 'root']);
 });
 
 test('good care with no quiz practice raises a Kernel', () => {
@@ -117,6 +122,37 @@ test('the catch game keeps the best score and rewards 8 or more', () => {
   Pet.actions.finishCatch(pet, NOON, 9);
   assert.equal(pet.best, 12);
   assert.equal(pet.fun, 4);
+});
+
+test('scolding only helps when the pet is fussing', () => {
+  const pet = hatched();
+  careFor(pet, NOON, 2, { every: 10 });
+  assert.equal(pet.fussing, true);
+  Pet.actions.scold(pet, NOON + 2 * HOUR);
+  assert.equal(pet.discipline, 25);
+  const fun = pet.fun;
+  Pet.actions.scold(pet, NOON + 2 * HOUR);
+  assert.equal(pet.discipline, 25);
+  assert.equal(pet.fun, fun - 1);
+});
+
+test('it turns one year older each morning', () => {
+  const pet = hatched();
+  careFor(pet, NOON, 48);
+  assert.equal(pet.years, 2);
+});
+
+test('a pet saved by the first version still loads', () => {
+  const old = Pet.create(NOON);
+  Object.assign(old, { stage: 'nibble', form: 'nibble', name: 'Zip', age: 100 });
+  for (const key of ['years', 'slept', 'discipline', 'fussing', 'album', 'best']) delete old[key];
+  delete old.clock.fuss; delete old.clock.fussing;
+  const pet = Pet.upgrade(JSON.parse(JSON.stringify(old)));
+  Pet.advance(pet, NOON + 5 * HOUR);
+  assert.equal(pet.name, 'Zip');
+  assert.equal(pet.discipline, 0);
+  assert.ok(Number.isFinite(pet.clock.fuss));
+  assert.deepEqual(pet.album, ['egg', 'nibble']);
 });
 
 test('pause stops time', () => {

@@ -1,21 +1,27 @@
 /*
   screen.js - THE DISPLAY
   -----------------------
-  Pretends to be a cheap 1990s LCD: a grid of 80 by 64 dots, each one blank,
-  grey or dark. We "light" dots in a list called dots[], then paint() copies
+  Pretends to be a cheap 1990s LCD: a grid of dots, each one blank, grey or
+  dark. The room uses 64 by 51 dots so the pet looks big. Menus and games use
+  80 by 64 so that words fit. We "light" dots in a list called dots[], then paint() copies
   the list to the <canvas> on the page.
 */
 const Screen = (() => {
-  const W = 80, H = 64, SIZE = 8;   // SIZE is canvas pixels per dot
-  const FLOOR = 57;
+  let W = 80, H = 64, SIZE = 8;   // SIZE is canvas pixels per dot
+  let FLOOR = 57;
   const TONE = { '.': null, o: 0, '+': 1, '#': 2 };
   const COLORS = ['#c9d6a3', '#8b9c72', '#1d2a22'];
 
   const canvas = document.getElementById('lcd');
   const ctx = canvas.getContext('2d');
-  canvas.width = W * SIZE;
-  canvas.height = H * SIZE;
-  const dots = new Uint8Array(W * H);
+  canvas.width = 640;
+  canvas.height = 512;
+  const dots = new Uint8Array(80 * 64);
+
+  function view(name) {
+    [W, H, SIZE, FLOOR] = name === 'room' ? [64, 51, 10, 45] : [80, 64, 8, 57];
+    clear();
+  }
 
   function dot(x, y, tone) {
     x = Math.round(x); y = Math.round(y);
@@ -34,6 +40,13 @@ const Screen = (() => {
       const glyph = FONT[letter];
       if (glyph) glyph.forEach((row, j) => [...row].forEach((d, i) => { if (d === '#') dot(x + i, y + j, tone); }));
       x += 4;
+    }
+  }
+  // Large text for the clock: every dot becomes a 3 by 3 block.
+  function bigText(words, x, y) {
+    for (const letter of words) {
+      FONT[letter]?.forEach((row, j) => [...row].forEach((d, i) => { if (d === '#') box(x + i * 3, y + j * 3, 3, 3, 2); }));
+      x += letter === ':' ? 9 : 12;
     }
   }
   const centered = (words, y, tone) => text(words, Math.round((W - String(words).length * 4 + 1) / 2), y, tone);
@@ -80,17 +93,17 @@ const Screen = (() => {
 
   function room(frame, hour) {
     // A small server rack with blinking lights.
-    box(3, 29, 13, 28, 1); box(4, 30, 11, 26, 0);
+    box(1, 17, 13, 28, 1); box(2, 18, 11, 26, 0);
     for (let i = 0; i < 5; i++) {
-      box(5, 31 + i * 5, 9, 4, 1);
-      dot(6 + ((frame + i * 3) % 5), 32 + i * 5, 2);
-      dot(12, 33 + i * 5, (frame + i) % 3 ? 0 : 2);
+      box(3, 19 + i * 5, 9, 4, 1);
+      dot(4 + ((frame + i * 3) % 5), 20 + i * 5, 2);
+      dot(10, 21 + i * 5, (frame + i) % 3 ? 0 : 2);
     }
     // A window, with the sun by day and a moon by night.
-    box(58, 7, 18, 16, 1); box(59, 8, 16, 14, 0);
-    if (hour >= 7 && hour < 19) draw(PROPS.sun, 64, 11);
-    else { draw(['.##.', '##..', '##..', '.##.'], 63, 11); dot(71, 10, 2); dot(68, 18, 2); }
-    box(67, 8, 1, 14, 1);
+    box(44, 3, 18, 15, 1); box(45, 4, 16, 13, 0);
+    if (hour >= 7 && hour < 19) draw(PROPS.sun, 46, 8);
+    else { draw(['.##.', '##..', '##..', '.##.'], 47, 7); dot(57, 6, 2); dot(55, 13, 2); }
+    box(53, 4, 1, 13, 1); box(42, 18, 22, 1, 1);
     box(0, FLOOR, W, 1, 2);
     for (let i = 0; i < W; i += 8) box(i, FLOOR + 3, 4, 1, 1);
   }
@@ -116,5 +129,23 @@ const Screen = (() => {
     return `<svg viewBox="0 0 10 10" aria-hidden="true">${rects.join('')}</svg>`;
   }
 
-  return { W, H, FLOOR, canvas, clear, dot, paint, box, draw, text, centered, wrap, creature, room, iconSvg };
+  // The same drawings as an SVG picture, for the album.
+  function spriteSvg(form, hidden) {
+    const { half } = SPRITES[form];
+    const w = half[0].length * 2, h = half.length;
+    const rows = half.map((row) => row + [...row].reverse().join(''));
+    const [body, shade] = SPRITES[form].ink;
+    const colour = { '#': '#1b1512', '+': shade, o: body };
+    const rects = rows.flatMap((row, y) => [...row].map((d, x) => d === '.' ? '' :
+      `<rect x="${x}" y="${y}" width="1.04" height="1.04" fill="${hidden ? 'currentColor' : colour[d]}"/>`));
+    const { eyes, gap, small } = SPRITES[form];
+    if (eyes && !hidden) {
+      for (const x of [w / 2 - gap - 1, w / 2 + gap - 1]) rects.push(`<rect x="${x}" y="${eyes}" width="2" height="${small ? 2 : 3}" fill="#1b1512"/>`);
+      const my = eyes + (small ? 3 : 4);
+      rects.push(`<path d="M${w / 2 - 2} ${my - 1}h1v1h2v-1h1v1h-1v1h-2v-1h-1z" fill="#1b1512"/>`);
+    }
+    return `<svg viewBox="${(w - 26) / 2} ${h - 26} 26 27" aria-hidden="true">${rects.join('')}</svg>`;
+  }
+
+  return { get W() { return W; }, get H() { return H; }, get FLOOR() { return FLOOR; }, view, bigText, spriteSvg, canvas, clear, dot, paint, box, draw, text, centered, wrap, creature, room, iconSvg };
 })();

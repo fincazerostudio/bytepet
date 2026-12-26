@@ -28,7 +28,9 @@ const Pet = (() => {
 
   const NAMES = {
     egg: 'Egg', bit: 'Bit', nibble: 'Nibble', byte: 'Byte',
-    guardian: 'Guardian', kernel: 'Kernel', glitch: 'Glitch', gone: 'Gone',
+    cache: 'Cache',
+    guardian: 'Guardian', packet: 'Packet', kernel: 'Kernel',
+    patch: 'Patch', daemon: 'Daemon', glitch: 'Glitch', root: 'Root', gone: 'Gone',
   };
 
   function create(now, name = 'Byte', shell = 'coral') {
@@ -36,11 +38,14 @@ const Pet = (() => {
       version: 1,
       name, shell,
       stage: 'egg',      // egg, bit, nibble, byte, adult or gone
-      form: 'egg',       // which drawing to use; adults have three
+      form: 'egg',       // which character it is; two teens, six adults, one secret
+      album: ['egg'],    // every character you have ever raised
       hatchAt: now + EGG_TIME,
       lastTick: now,     // the last moment the rules were run
       savedAt: 0,
       age: 0,            // minutes since hatching
+      years: 0,          // it turns one year older each morning
+      slept: false,
       food: 2, fun: 2,   // hearts, 0 to 4
       weight: 5,
       poops: 0,
@@ -48,12 +53,28 @@ const Pet = (() => {
       lights: true, awakeUntil: 0,
       paused: false,
       smarts: 0,         // quiz answers you got right
+      discipline: 0,     // 0 to 100, goes up 25 at a time
+      fussing: false,    // calling for attention when nothing is wrong
       best: 0,           // high score in the catch game
       mistakes: 0,       // times you left the pet needing something too long
       snackLoad: 0,      // too many snacks close together causes sickness
       // Stopwatches, in awake minutes.
-      clock: { food: 0, fun: 0, poop: 0, snack: 0, starving: 0, bored: 0, dirty: 0, sick: 0, lit: 0 },
+      clock: { food: 0, fun: 0, poop: 0, snack: 0, starving: 0, bored: 0, dirty: 0, sick: 0, lit: 0, fuss: 0, fussing: 0 },
     };
+  }
+
+  // Pets saved by an older version of the game lack the newer variables.
+  // Start from a fresh pet, then lay the saved values over the top.
+  function upgrade(saved) {
+    const fresh = create(saved.lastTick);
+    const pet = { ...fresh, ...saved, clock: { ...fresh.clock, ...saved.clock } };
+    if (saved.years === undefined) pet.years = Math.floor(saved.age / DAY);
+    remember(pet);
+    return pet;
+  }
+
+  function remember(pet) {
+    if (pet.form !== 'gone' && !pet.album.includes(pet.form)) pet.album = [...pet.album, pet.form];
   }
 
   function isAsleep(pet, time) {
@@ -71,6 +92,7 @@ const Pet = (() => {
     if (pet.stage === 'egg') {
       if (now < pet.hatchAt) return false;
       pet.stage = pet.form = 'bit';
+      remember(pet);
       pet.lastTick = pet.hatchAt;
     }
 
@@ -90,9 +112,12 @@ const Pet = (() => {
 
     // Sleeping pets do not get hungry. They only want the lights off.
     if (isAsleep(pet, time)) {
+      pet.slept = true;
+      pet.fussing = false;
       if (pet.lights && ++c.lit === 30) pet.mistakes++;
       return;
     }
+    if (pet.slept && time >= pet.awakeUntil) { pet.slept = false; pet.years++; }
     if (c.lit > 0 || !pet.lights) { c.lit = 0; pet.lights = true; }
 
     const speed = STAGES[pet.stage];
@@ -108,20 +133,40 @@ const Pet = (() => {
     if (c.starving === 60) pet.mistakes++;
     if (c.bored === 60) pet.mistakes++;
 
+    // Growing pets test you: now and then they call when nothing is wrong.
+    // Scolding them then teaches discipline. After an hour they give up.
+    if (pet.fussing) {
+      if (++c.fussing >= 60) { pet.fussing = false; c.fuss = 0; }
+    } else if (pet.stage !== 'bit' && pet.discipline < 100 && ++c.fuss >= 240 && !realNeed(pet)) {
+      pet.fussing = true;
+      c.fuss = c.fussing = 0;
+    }
+
     if (!pet.sick && (c.starving >= 6 * HOUR || c.dirty >= 3 * HOUR)) getSick(pet);
     if (pet.sick && ++c.sick >= 30 * HOUR) pet.stage = pet.form = 'gone';
   }
 
   function growUp(pet) {
+    // The secret character: a Guardian that is still thriving after a week.
+    if (pet.form === 'guardian' && pet.age >= 7 * DAY) { pet.form = 'root'; remember(pet); }
+
     if (pet.age < STAGES[pet.stage].endsAt) return;
     pet.stage = STAGES[pet.stage].next;
     pet.form = pet.stage;
-    if (pet.stage === 'adult') {
-      // How you raised it decides who it becomes.
-      if (pet.mistakes <= 3 && pet.smarts >= 15) pet.form = 'guardian';
-      else if (pet.mistakes <= 8) pet.form = 'kernel';
-      else pet.form = 'glitch';
+    if (pet.stage === 'nibble') pet.clock.fuss = 220; // first test comes early
+    if (pet.stage === 'byte' && pet.mistakes > 2) pet.form = 'cache';
+    if (pet.stage === 'adult') pet.form = adultForm(pet);
+    remember(pet);
+  }
+
+  // How you raised it decides who it becomes.
+  function adultForm({ mistakes, discipline, smarts }) {
+    if (mistakes <= 3) {
+      if (discipline >= 75 && smarts >= 15) return 'guardian';
+      return discipline >= 50 ? 'packet' : 'kernel';
     }
+    if (mistakes <= 8) return discipline >= 50 ? 'patch' : 'daemon';
+    return 'glitch';
   }
 
   function getSick(pet) {
@@ -219,6 +264,19 @@ const Pet = (() => {
       return yes('Whoosh. All clean.', 'clean');
     },
 
+    scold(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.fussing) {
+        pet.fussing = false;
+        pet.clock.fuss = 0;
+        pet.discipline = Math.min(100, pet.discipline + 25);
+        return yes(`${pet.name} was only fussing, and learns its lesson. Discipline is ${pet.discipline}%.`, 'scold');
+      }
+      pet.fun = Math.max(0, pet.fun - 1);
+      return { ok: true, say: `${pet.name} did nothing wrong! That cost one fun heart.`, anim: 'no' };
+    },
+
     canPlay(pet, now) {
       const stop = blocked(pet, now);
       if (stop) return stop;
@@ -233,6 +291,15 @@ const Pet = (() => {
       pet.fun = Math.min(MAX_HEARTS, pet.fun + (right === total ? 2 : 1));
       pet.clock.fun = 0;
       return yes(`${right} of ${total} right. ${pet.name} had fun!`, 'happy');
+    },
+
+    // The original rule: win three of five rounds to fill one heart.
+    finishGuess(pet, now, right, total) {
+      pet.weight = Math.max(5, pet.weight - 1);
+      if (right * 2 <= total) return no(`${right} of ${total}. ${pet.name} fooled you this time.`);
+      pet.fun = Math.min(MAX_HEARTS, pet.fun + 1);
+      pet.clock.fun = 0;
+      return yes(`${right} of ${total}! You read its mind.`, 'happy');
     },
 
     finishCatch(pet, now, score) {
@@ -279,6 +346,11 @@ const Pet = (() => {
   function need(pet, now) {
     if (pet.stage === 'egg' || pet.stage === 'gone' || pet.paused) return null;
     if (isAsleep(pet, now)) return pet.lights ? `${pet.name} is asleep with the light on. Turn it off.` : null;
+    if (pet.fussing && !realNeed(pet)) return `${pet.name} is calling, but it has food and fun. Is it just being fussy?`;
+    return realNeed(pet);
+  }
+
+  function realNeed(pet) {
     if (pet.sick) return `${pet.name} is sick and needs medicine.`;
     if (pet.food === 0) return `${pet.name} is starving.`;
     if (pet.fun === 0) return `${pet.name} is bored.`;
@@ -286,13 +358,7 @@ const Pet = (() => {
     return null;
   }
 
-  function ageText(pet) {
-    const days = Math.floor(pet.age / DAY);
-    const hours = Math.floor((pet.age % DAY) / HOUR);
-    return days ? `${days}d ${hours}h` : `${hours}h ${pet.age % HOUR}m`;
-  }
-
-  return { create, advance, isAsleep, actions, need, ageText, NAMES, MAX_HEARTS };
+  return { create, upgrade, advance, isAsleep, actions, need, NAMES, MAX_HEARTS };
 })();
 
 // Browsers ignore this line. It lets the tests (which run in Node) load the file.
