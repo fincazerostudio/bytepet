@@ -18,8 +18,14 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   const ROUNDS = 3;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+  // Most eggs are ordinary. About one in twelve hides a shiny creature.
+  function newEgg(old = {}) {
+    const { shell = 'coral', album = [], shinies = [], best = 0, lesson = 0 } = old; // these outlive the pet
+    return { ...Pet.create(Date.now(), 'Byte', shell), album, shinies, best, lesson, shiny: Math.random() < 1 / 12 };
+  }
+
   const stored = Save.load();
-  let pet = stored || Pet.create(Date.now());
+  let pet = stored || newEgg();
   let touched = Boolean(stored);  // false until you do something with a new egg
   let mode = 'home';     // home, feed, play, stats, quiz, catch or guess
   let page = 0;          // which page of the health meter is showing
@@ -29,6 +35,9 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   let calling = false;   // was the pet calling a moment ago?
   let anim = null;       // { name, left } while an animation plays
   let frame = 1;
+  let beat = 0;          // counts eight times a second, for smooth movement
+  let growing = null;    // { from, to, step } while the growing-up animation plays
+  let tip = null;
   let lastForm = pet.form;
   let sound = true;
   try {
@@ -65,13 +74,23 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     const now = Date.now();
     Pet.advance(pet, now);
     const result = Pet.actions[name](pet, now, ...extra);
+    if (result.ok || name === 'meal' || name.startsWith('finish')) teach(name); // a full pet still counts
     if (result.ok || name.startsWith('finish')) save();
     if (result.say) say(result.say);
+    if (tip) { say(result.say && name !== 'cuddle' ? `${result.say} ${tip}` : tip); tip = null; }
     if (result.anim) anim = { name: result.anim, left: 5 };
     if (result.ok) beep(880, 1175); else beep(220);
     render();
     return result;
   }
+  // First-time tips. When one is finished, show the next.
+  function teach(name) {
+    if (!Pet.learn(pet, name)) return;
+    save();
+    const next = Pet.LESSONS[pet.lesson];
+    tip = next ? next[2] : `That is all you need. The bars show how ${pet.name} feels, and the red light means it needs you.`;
+  }
+
   function save() { touched = true; Save.store(pet); }
 
   function open(name) {
@@ -79,7 +98,7 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     mode = 'home';
     anim = null;
     if (name === 'feed') { mode = 'feed'; say('Rice fills food. A cookie adds fun.'); beep(660); }
-    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance.`); beep(660); }
+    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance.`); teach('stats'); if (tip) { say(tip); tip = null; } beep(660); }
     else if (name === 'play') { if (canPlay()) { mode = 'play'; say('Pick a game.'); beep(660); } }
     else act(name);
     render();
@@ -212,7 +231,7 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   const BACK = button('back', 'Back', null, 'plain', () => stop());
 
   function deck() {
-    if (pet.stage === 'egg') return [[button('warm', 'Keep it warm', 'stats', 'yellow', () => act('warmEgg'))]];
+    if (pet.stage === 'egg') return [[button('warm', 'Keep it warm', 'stats', 'yellow', () => act('warmEgg')), button('swap', 'Other egg', 'egg', 'aqua', () => { act('swapEgg'); lastForm = pet.form; render(); })]];
     if (mode === 'feed') return [[button('meal', 'Rice bowl', 'feed', 'orange', () => choose(0)), button('snack', 'Cookie', 'cookie', 'pink', () => choose(1))], [BACK]];
     if (mode === 'play') return [[button('catch', 'Catch', 'catch', 'blue', () => choose(0)), button('guess', 'Guess', 'guess', 'orange', () => choose(1)), button('quiz', 'Quiz', 'quiz', 'green', () => choose(2))], [BACK]];
     if (mode === 'stats') return [[button('page', 'Next page', null, 'yellow', turnPage)], [BACK]];
@@ -282,17 +301,20 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     }
     if (mode === 'stats') return turnPage();
     // Show what it needs first. If it needs nothing, tapping pets it.
-    if (Pet.need(pet, Date.now()) || pet.stage === 'gone' || Pet.isAsleep(pet, Date.now())) { say(greeting()); return render(); }
+    if ((Pet.need(pet, Date.now()) && pet.lesson !== 3) || pet.stage === 'gone' || Pet.isAsleep(pet, Date.now())) { say(greeting()); return render(); }
     act('cuddle');
   }
 
   function greeting() {
     const now = Date.now();
-    if (pet.stage === 'egg') return 'An egg! Tap the screen to keep it warm.';
-    if (pet.stage === 'gone') return `${pet.name} packed a little bag and left at age ${pet.years}. You can start a new egg below.`;
+    if (pet.stage === 'egg') return `${Pet.NAMES[pet.form]}: ${Pet.FAMILIES[pet.family].about.toLowerCase()}. Keep it warm to hatch it, or try another egg.`;
+    if (pet.stage === 'gone') return `${pet.name} packed a little bag and left at age ${pet.years}. Start a new egg in Options, under Settings.`;
     if (pet.paused) return `${pet.name} is on pause.`;
     if (Pet.need(pet, now)) return Pet.need(pet, now);
     if (Pet.isAsleep(pet, now)) return `${pet.name} is fast asleep.`;
+    if (Pet.LESSONS[pet.lesson]) return Pet.LESSONS[pet.lesson][2];
+    if (pet.food === 1) return `${pet.name} is getting hungry.`;
+    if (pet.fun === 1) return `${pet.name} is getting bored.`;
     return `${pet.name} is doing fine.`;
   }
 
@@ -309,6 +331,8 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   function drawHome(now) {
     const S = Screen;
     const asleep = Pet.isAsleep(pet, now);
+    const { room } = Pet.FAMILIES[pet.family];
+    if (growing) return drawGrowing();
     if (pet.stage === 'gone') {
       S.draw(PROPS.note, 26, 8);
       S.centered('AGE ' + pet.years, 25);
@@ -317,24 +341,30 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     }
     if (asleep && !pet.lights) {
       const z = frame % 4;
-      if (S.style === 'classic') S.clear(2); else S.room(frame, 0);
-      S.creature(pet.form, 30, S.FLOOR, 'sleep', 1);
+      if (S.style === 'classic') S.clear(2); else S.room(frame, 0, room);
+      S.creature(pet.form, 30, S.FLOOR, 'sleep', 1, pet.shiny);
       if (S.style !== 'classic') S.dim();
       S.text('Z', 45, 24 - z, 0); S.text('Z', 51, 16 - z, 1); S.text('Z', 57, 8 - z, 0);
       return;
     }
-    S.room(frame, new Date(now).getHours());
-    const step = asleep || pet.sick || pet.paused || anim || calm.matches ? 0 : [0, 1, 2, 3, 3, 2, 1, 0, -1, -2, -2, -1][Math.floor(frame / 2) % 12];
-    let x = 32 + step * 2, y = S.FLOOR;
+    S.room(frame, new Date(now).getHours(), room);
+    // Movement follows smooth waves rather than fixed steps.
+    let x = 32, y = S.FLOOR;
     if (!calm.matches && !pet.paused) {
-      if (anim?.name === 'happy') y -= frame % 2 * 5;
-      else if (anim?.name === 'no') x += frame % 2 ? 2 : -2;
-      else if (anim?.name === 'wobble') x += frame % 2 ? 1 : -1;
-      else if (!asleep && pet.stage !== 'egg') y -= frame % 2;
+      const hop = Math.abs(Math.sin(beat * 0.8));
+      if (anim?.name === 'happy') y -= Math.round(hop * 6);
+      else if (anim?.name === 'no') x += beat % 2 ? 2 : -2;
+      else if (anim?.name === 'wobble') x += Math.round(2 * Math.sin(beat * 1.6));
+      else if (!asleep && !pet.sick && !anim && pet.stage !== 'egg') {
+        const stroll = Math.sin(beat * 0.07);
+        x += Math.round(stroll * 6);
+        if (Math.abs(Math.cos(beat * 0.07)) > 0.35) y -= Math.round(hop * 2);
+      }
     }
-    if (pet.stage === 'egg') { S.creature('egg', x, S.FLOOR, 'ok', frame); return; }
+    if (pet.stage === 'egg') { S.creature(pet.form, x, S.FLOOR, 'ok', frame); return; }
     for (let i = 0; i < pet.poops; i++) S.draw(PROPS.poop, 56 - (i % 2) * 8, i < 2 ? 39 : 32);
-    S.creature(pet.form, x, y, mood(now), frame);
+    S.creature(pet.form, x, y, mood(now), frame, pet.shiny);
+    if (pet.shiny && !asleep) for (let i = 0; i < 3; i++) if ((beat + i * 5) % 15 < 4) sparkle(x + [-13, 12, 5][i], y - [14, 9, 22][i]);
     const head = S.FLOOR - SPRITES[pet.form].half.length;
     if (asleep) S.text('ZZZ', 46, head - 4 + frame % 2, S.color('#ffffff', 2));
     if (pet.sick && !asleep) S.draw(PROPS.skull, 47, 22);
@@ -349,6 +379,38 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     }
     if (anim?.name === 'clean') S.box(60 - (5 - anim.left) * 13, 0, 3, S.H, 2);
     if (pet.paused) { S.box(16, 2, 27, 9, 2); S.text('PAUSED', 18, 4, 0); }
+  }
+
+  function sparkle(x, y) {
+    const white = Screen.color('#ffffff', 2);
+    Screen.box(x - 1, y, 3, 1, white);
+    Screen.box(x, y - 1, 1, 3, white);
+  }
+
+  // Growing up: the old and new shapes swap faster and faster, then a burst.
+  function grow(from, to) {
+    if (calm.matches || mode !== 'home') return cheer();
+    growing = { from, to, step: 0 };
+    const timer = setInterval(() => {
+      growing.step++;
+      if (growing.step % 3 === 0) beep(300 + growing.step * 30);
+      if (growing.step >= 26) { clearInterval(timer); growing = null; cheer(); }
+      render();
+    }, 90);
+  }
+  function cheer() { anim = { name: 'happy', left: 8 }; beep(523, 659, 784, 1047); }
+
+  function drawGrowing() {
+    const S = Screen;
+    const { from, to, step } = growing;
+    S.clear(S.style === 'classic' ? 2 : S.color('#2a1f5c', 2));
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8 + step * 0.08;
+      for (let d = 14 + (step * 2 + i * 3) % 10; d < 44; d += 5) S.dot(32 + Math.cos(angle) * d, 26 + Math.sin(angle) * d, S.color(['#ffd23f', '#ff86b4', '#4fd8d0', '#a08bff'][i % 4], 0));
+    }
+    const every = step < 9 ? 4 : step < 18 ? 2 : 1;
+    const form = Math.floor(step / every) % 2 ? to : from;
+    S.creature(form, 32, 27 + Math.ceil(SPRITES[form].half.length / 2), 'shadow', 1);
   }
 
   function drawMenu() {
@@ -405,7 +467,7 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     S.text(`ROUND ${guess.round}`, 9, 4);
     S.text(`WINS ${guess.right}`, 48, 4);
     const { turn } = guess;
-    S.creature(pet.form, 40 + turn * 14, S.FLOOR, turn ? (guess.won ? 'happy' : 'ok') : 'ok', turn ? 1 : frame);
+    S.creature(pet.form, 40 + turn * 14, S.FLOOR, turn ? (guess.won ? 'happy' : 'ok') : 'ok', turn ? 1 : frame, pet.shiny);
     if (turn) S.centered(guess.won ? 'YOU GOT IT!' : 'FOOLED YOU!', 16);
     else { S.centered('LEFT OR RIGHT?', 16 + frame % 2); }
   }
@@ -417,7 +479,7 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     S.text(game.score, 9, 4);
     for (let i = 0; i < 3; i++) S.draw(i < game.lives ? PROPS.heart : PROPS.noHeart, 51 + i * 7, 4);
     for (let y = 10; y < S.FLOOR; y += 4) { S.dot(28, y, 1); S.dot(52, y, 1); }
-    S.creature(pet.form, LANES[game.lane], S.FLOOR, 'eat', Math.floor(game.wait / 5));
+    S.creature(pet.form, LANES[game.lane], S.FLOOR, 'eat', Math.floor(game.wait / 5), pet.shiny);
     for (const thing of game.things) S.draw(PROPS[thing.bug ? 'bug' : 'packet'], LANES[thing.lane] - 4, thing.y);
   }
 
@@ -426,17 +488,17 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     const [question, right] = quiz.picked[quiz.round];
     if (quiz.answer !== null) {
       S.centered(quiz.answer ? 'YES!' : 'NOT QUITE', 5);
-      S.creature(pet.form, 40, 42, quiz.answer ? 'happy' : 'sad', frame);
+      S.creature(pet.form, 40, 42, quiz.answer ? 'happy' : 'sad', frame, pet.shiny);
       S.centered(right, 47);
       return;
     }
     S.wrap(question).forEach((line, i) => S.centered(line, 5 + i * 8));
     S.floor();
-    S.creature(pet.form, 40, S.FLOOR, 'ok', frame);
+    S.creature(pet.form, 40, S.FLOOR, 'ok', frame, pet.shiny);
   }
 
-  function render() {
-    const now = Date.now();
+  // Only the little screen, so it can move smoothly without redoing the page.
+  function paintScreen(now) {
     Screen.view(mode === 'home' ? 'room' : 'words');
     if (LISTS[mode]) drawMenu();
     else if (mode === 'catch') drawCatch();
@@ -445,8 +507,13 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     else if (mode === 'quiz') drawQuiz();
     else drawHome(now);
     Screen.paint();
+  }
 
+  function render() {
+    const now = Date.now();
+    paintScreen(now);
     renderDeck();
+    renderMeters();
     const need = Boolean(Pet.need(pet, now));
     $('call').classList.toggle('on', need);
     $('toy').classList.toggle('calling', need && mode === 'home');
@@ -465,8 +532,27 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     renderPeek(now);
   }
 
+  // The bars beside the toy.
+  function renderMeters() {
+    const hidden = pet.stage === 'egg' || pet.stage === 'gone';
+    $('meters').classList.toggle('empty', hidden);
+    for (const name of ['food', 'fun']) {
+      const bar = $('bar-' + name);
+      bar.setAttribute('aria-valuenow', pet[name]);
+      bar.dataset.level = pet[name];
+      [...bar.children].forEach((part, i) => part.classList.toggle('full', i < pet[name]));
+    }
+    const next = Pet.growth(pet);
+    const age = `Age ${pet.years}`;
+    $('bar-growth').style.setProperty('--part', next ? next.part : 1);
+    $('growth-text').textContent = !next ? `Adult. ${age}` : `Grows up in ${next.minutes >= 60 ? Math.round(next.minutes / 60) + 'h' : next.minutes + 'm'}`;
+  }
+
   function helper(now) {
-    if (!Pet.need(pet, now)) return null;
+    if (!Pet.need(pet, now)) {
+      const lesson = Pet.LESSONS[pet.lesson]; // light up the button a tip talks about
+      return lesson && pet.stage !== 'egg' && !Pet.isAsleep(pet, now) ? lesson[0] : null;
+    }
     if (Pet.isAsleep(pet, now)) return 'light';
     if (pet.sick) return 'medicine';
     if (pet.food === 0) return 'feed';
@@ -477,20 +563,28 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   /* ---------- the album: every character, hidden until you raise it ---------- */
   let albumShown = '';
   function renderAlbum() {
-    const found = pet.album.join();
+    const found = pet.album.join() + '|' + pet.shinies.join();
     if (found === albumShown) return;
     if (albumShown) $('open-options').classList.add('fresh'); // a new sticker
     albumShown = found;
-    $('album').innerHTML = Object.keys(SPRITES).map((form) => {
-      const known = pet.album.includes(form);
-      return `<li class="${known ? 'known' : ''}">${Screen.spriteSvg(form, !known)}<span>${known ? Pet.NAMES[form] : form === 'root' ? 'Secret' : 'Not yet'}</span></li>`;
+    let total = 0;
+    $('album').innerHTML = Object.entries(Pet.FAMILIES).map(([key, family]) => {
+      const forms = Pet.members(key);
+      total += forms.length;
+      return `<h3>${family.name}<small>${family.about}</small></h3><ul>${forms.map((form) => {
+        const known = pet.album.includes(form), shiny = pet.shinies.includes(form);
+        const words = known ? Pet.NAMES[form] + (shiny ? ' (shiny)' : '') : form === 'root' ? 'Secret' : 'Not yet';
+        return `<li class="${known ? 'known' : ''}">${Screen.spriteSvg(form, !known, shiny)}<span>${words}</span></li>`;
+      }).join('')}</ul>`;
     }).join('');
-    $('album-count').textContent = `${pet.album.length} of ${Object.keys(SPRITES).length} found`;
+    $('album-count').textContent = `${pet.album.length} of ${total} found`;
   }
 
   /* ---------- the "peek inside" table: the pet's real variables ---------- */
   const PEEK = [
     ['stage', () => pet.stage, 'How grown up it is. Data has sizes too: bit, nibble, byte.'],
+    ['family', () => pet.family, 'Which egg it came from. Decides what it can grow into.'],
+    ['shiny', () => pet.shiny, 'Rare colours. Picked by a random number when the egg is made.'],
     ['food', () => pet.food, 'Hearts from 0 to 4. Goes down as time passes.'],
     ['fun', () => pet.fun, 'Hearts from 0 to 4. Games and cookies raise it.'],
     ['discipline', () => pet.discipline, 'Up 25 when you scold it for a false alarm.'],
@@ -535,16 +629,17 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
     Pet.advance(pet, Date.now());
     if (anim && --anim.left <= 0) anim = null;
     if (pet.form !== lastForm) {
+      const before = lastForm;
       if (pet.stage === 'gone') goHome();
-      else if (lastForm === 'egg') { say(`It hatched! Say hello to ${pet.name}.`); save(); }
-      else { say(`${pet.name} grew into a ${Pet.NAMES[pet.form]}!`); save(); }
+      else if (pet.stage === 'bit') { say(`It hatched!${pet.shiny ? ' Wow, a rare shiny one!' : ''} ${greeting()}`); save(); }
+      else { say(`${pet.name} grew up! Say hello to ${Pet.NAMES[pet.form]}.`); save(); }
       if (pet.stage === 'gone') say(greeting());
-      else { anim = { name: 'happy', left: 8 }; beep(523, 659, 784, 1047); }
+      else grow(before, pet.form);
       lastForm = pet.form;
     }
     // Beep when it starts calling.
     const need = Boolean(Pet.need(pet, Date.now()));
-    if (need && !calling && mode === 'home') { say(greeting()); beep(1047, 1047, 1047); }
+    if (need && !calling && mode === 'home' && !growing) { say(greeting()); beep(1047, 1047, 1047); }
     calling = need;
     render();
   }
@@ -655,9 +750,8 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   $('restart-no').addEventListener('click', () => { $('confirm').hidden = true; $('restart').focus(); });
   $('restart-yes').addEventListener('click', () => {
     $('confirm').hidden = true;
-    const { shell, album, best } = pet; // these outlive the pet
-    pet = { ...Pet.create(Date.now(), 'Byte', shell), album, best };
-    lastForm = 'egg';
+    pet = newEgg(pet);
+    lastForm = pet.form;
     goHome();
     save();
     options.close();
@@ -676,6 +770,10 @@ if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
   say(greeting());
   render();
   setInterval(tick, 500);
+  setInterval(() => {
+    beat++;
+    if (mode === 'home' && !growing && !document.hidden && !calm.matches && !options.open) paintScreen(Date.now());
+  }, 125);
 
   Save.connect().then((online) => {
     if (online && (!stored || online.savedAt > pet.savedAt)) adopt(online);

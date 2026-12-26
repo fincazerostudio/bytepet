@@ -155,6 +155,42 @@ test('a pet saved by the first version still loads', () => {
   assert.deepEqual(pet.album, ['egg', 'nibble']);
 });
 
+test('every family grows from its own egg into its own adults', () => {
+  for (const family of Object.keys(Pet.FAMILIES)) {
+    const members = Pet.members(family);
+    for (const care of ['careful', 'forgetful']) {
+      const pet = Pet.create(NOON - MIN);
+      while (pet.family !== family) Pet.actions.swapEgg(pet);
+      Pet.advance(pet, NOON);
+      careFor(pet, NOON, 73, { every: care === 'careful' ? 30 : 480, scold: care === 'careful' });
+      assert.equal(pet.stage, 'adult', family);
+      assert.ok(pet.album.length >= 5, family);
+      assert.ok(pet.album.every((form) => members.includes(form)), `${family}: ${pet.album}`);
+      if (family !== 'bits') assert.equal(pet.form, Pet.FAMILIES[family][care === 'careful' ? 'great' : 'poor'], `${family} ${care} ${pet.mistakes}`);
+    }
+  }
+});
+
+test('the first-time tips wait for the right action', () => {
+  const pet = hatched();
+  assert.equal(Pet.learn(pet, 'snack'), false);
+  for (const action of ['meal', 'finishCatch', 'stats', 'cuddle']) assert.equal(Pet.learn(pet, action), true);
+  assert.equal(Pet.learn(pet, 'meal'), false);
+});
+
+test('every creature has a drawing with even rows', () => {
+  const fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+  const read = (name) => fs.readFileSync(path.join(__dirname, '../js', name), 'utf8');
+  const SPRITES = vm.runInNewContext(`${read('sprites.js')}\n${read('creatures.js')}\nSPRITES`);
+  const forms = Object.keys(Pet.FAMILIES).flatMap(Pet.members);
+  assert.deepEqual([...forms].sort(), Object.keys(SPRITES).sort());
+  for (const form of forms) {
+    const { half } = SPRITES[form];
+    half.forEach((row, i) => assert.equal(row.length, half[0].length, `${form} row ${i}`));
+    assert.ok(half.length <= 25 && half[0].length <= 12, form);
+  }
+});
+
 test('pause stops time', () => {
   const pet = hatched();
   Pet.actions.pause(pet, NOON);

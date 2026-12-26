@@ -22,9 +22,18 @@ screen style, settings and help.
 - **Stats** shows hearts, manners, age and the clock.
 - Time passes while the page is closed. Press **Pause** if you are going away.
 
-It grows from Bit to Nibble (1 hour), then a teen (1 day), then an adult (3 days). There are two
-teens, six adults and one secret character. Which one you get depends on your care, its manners
-and its quiz score. The sticker album remembers everyone you have raised.
+There are five eggs, and each one is a family with its own room. Press **Other egg** to choose before it hatches.
+
+| Egg | Family | Can grow into |
+| --- | --- | --- |
+| Bit | Digital creatures | Six adults and a secret one |
+| Paw | Furry animals | Panko, Mochi, Bandit |
+| Tide | Sea creatures | Axel, Inky, Crabby |
+| Spook | Friendly monsters | Scorch, Bolts, Bones |
+| Star | Visitors from space | Nova, Rover, Void |
+
+A pet grows after 1 hour, 1 day and 3 days. Which adult you get depends on your care and its manners.
+About one egg in twelve is a rare shiny in different colours. The sticker album has all 40 to find.
 
 ## How the code is organised
 
@@ -37,6 +46,7 @@ The files are split by job, so each one can be understood on its own.
 | `js/pet.js` | The rules: hunger, sleep, sickness, growing up |
 | `js/quiz.js` | The quiz questions. An easy first file to edit |
 | `js/sprites.js` | The drawings, made of text |
+| `js/creatures.js` | The drawings for the Paw, Tide, Spook and Star families |
 | `js/screen.js` | Draws dots on the little screen, in colour or classic style |
 | `js/save.js` | Remembers the pet |
 | `js/main.js` | Connects the buttons, the rules and the screen |
@@ -49,8 +59,9 @@ The files are split by job, so each one can be understood on its own.
 Good first changes to try:
 
 1. Add a question to `js/quiz.js`.
-2. Change a shell's `--main` colour in `style.css`.
-3. Change `food: 75` in `js/pet.js` to make a Nibble hungrier or calmer.
+2. Change a creature's colours in `js/creatures.js`.
+3. Change a shell's `--main` colour in `style.css`.
+4. Change `food: 75` in `js/pet.js` to make a Nibble hungrier or calmer.
 
 ## Running the tests
 

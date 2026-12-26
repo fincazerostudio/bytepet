@@ -26,20 +26,39 @@ const Pet = (() => {
     adult: { food: 130, fun: 140, poop: 280, endsAt: Infinity },
   };
 
-  const NAMES = {
-    egg: 'Egg', bit: 'Bit', nibble: 'Nibble', byte: 'Byte',
-    cache: 'Cache',
-    guardian: 'Guardian', packet: 'Packet', kernel: 'Kernel',
-    patch: 'Patch', daemon: 'Daemon', glitch: 'Glitch', root: 'Root', gone: 'Gone',
+  // Each egg is a family. An adult depends on care: great, good or poor.
+  // The first family is bigger, with rules of its own in adultForm().
+  const FAMILIES = {
+    bits: { name: 'Bits', about: 'Digital creatures', room: 'lab', egg: 'egg', bit: 'bit', nibble: 'nibble', byte: 'byte',
+      more: ['cache', 'guardian', 'packet', 'kernel', 'patch', 'daemon', 'glitch', 'root'] },
+    paws: { name: 'Paws', about: 'Furry animals', room: 'forest', egg: 'pawEgg', bit: 'puff', nibble: 'kit', byte: 'scamp', great: 'panko', good: 'mochi', poor: 'bandit' },
+    tide: { name: 'Tide', about: 'Sea creatures', room: 'sea', egg: 'tideEgg', bit: 'drip', nibble: 'guppy', byte: 'jelly', great: 'axel', good: 'inky', poor: 'crabby' },
+    spooks: { name: 'Spooks', about: 'Friendly monsters', room: 'castle', egg: 'spookEgg', bit: 'blob', nibble: 'boo', byte: 'blink', great: 'scorch', good: 'bolts', poor: 'bones' },
+    stars: { name: 'Stars', about: 'Visitors from space', room: 'space', egg: 'starEgg', bit: 'spark', nibble: 'comet', byte: 'zorp', great: 'nova', good: 'rover', poor: 'void' },
   };
+  const ORDER = Object.keys(FAMILIES);
+
+  // Every form in a family, from egg to adult.
+  function members(family) {
+    const f = FAMILIES[family];
+    return [f.egg, f.bit, f.nibble, f.byte, ...(f.more || [f.great, f.good, f.poor])];
+  }
+
+  // Most names are just the form with a capital letter.
+  const NAMES = { pawEgg: 'Paw egg', tideEgg: 'Tide egg', spookEgg: 'Spook egg', starEgg: 'Star egg', egg: 'Bit egg', gone: 'Gone' };
+  for (const family of ORDER) for (const form of members(family)) NAMES[form] ??= form[0].toUpperCase() + form.slice(1);
 
   function create(now, name = 'Byte', shell = 'coral') {
     return {
       version: 1,
       name, shell,
       stage: 'egg',      // egg, bit, nibble, byte, adult or gone
-      form: 'egg',       // which character it is; two teens, six adults, one secret
-      album: ['egg'],    // every character you have ever raised
+      family: 'bits',    // which egg it came from
+      form: 'egg',       // which creature it is right now
+      shiny: false,      // rare colours, about 1 egg in 12
+      album: [],         // every creature you have ever raised
+      shinies: [],       // the ones you have raised in shiny colours
+      lesson: 0,         // how far through the first-time tips you are
       hatchAt: now + EGG_TIME,
       lastTick: now,     // the last moment the rules were run
       savedAt: 0,
@@ -68,6 +87,8 @@ const Pet = (() => {
   function upgrade(saved) {
     const fresh = create(saved.lastTick);
     const pet = { ...fresh, ...saved, clock: { ...fresh.clock, ...saved.clock } };
+    if (saved.album === undefined) pet.album = ['egg'];
+    if (!Object.hasOwn(FAMILIES, pet.family)) pet.family = 'bits';
     if (saved.years === undefined) pet.years = Math.floor(saved.age / DAY);
     remember(pet);
     return pet;
@@ -75,6 +96,7 @@ const Pet = (() => {
 
   function remember(pet) {
     if (pet.form !== 'gone' && !pet.album.includes(pet.form)) pet.album = [...pet.album, pet.form];
+    if (pet.shiny && pet.form !== 'gone' && !pet.shinies.includes(pet.form)) pet.shinies = [...pet.shinies, pet.form];
   }
 
   function isAsleep(pet, time) {
@@ -91,7 +113,9 @@ const Pet = (() => {
 
     if (pet.stage === 'egg') {
       if (now < pet.hatchAt) return false;
-      pet.stage = pet.form = 'bit';
+      remember(pet);
+      pet.stage = 'bit';
+      pet.form = FAMILIES[pet.family].bit;
       remember(pet);
       pet.lastTick = pet.hatchAt;
     }
@@ -152,15 +176,20 @@ const Pet = (() => {
 
     if (pet.age < STAGES[pet.stage].endsAt) return;
     pet.stage = STAGES[pet.stage].next;
-    pet.form = pet.stage;
+    pet.form = FAMILIES[pet.family][pet.stage];
     if (pet.stage === 'nibble') pet.clock.fuss = 220; // first test comes early
-    if (pet.stage === 'byte' && pet.mistakes > 2) pet.form = 'cache';
+    if (pet.form === 'byte' && pet.mistakes > 2) pet.form = 'cache';
     if (pet.stage === 'adult') pet.form = adultForm(pet);
     remember(pet);
   }
 
   // How you raised it decides who it becomes.
-  function adultForm({ mistakes, discipline, smarts }) {
+  function adultForm({ family, mistakes, discipline, smarts }) {
+    if (family !== 'bits') {
+      const { great, good, poor } = FAMILIES[family];
+      if (mistakes > 8) return poor;
+      return mistakes <= 3 && discipline >= 50 ? great : good;
+    }
     if (mistakes <= 3) {
       if (discipline >= 75 && smarts >= 15) return 'guardian';
       return discipline >= 50 ? 'packet' : 'kernel';
@@ -199,6 +228,13 @@ const Pet = (() => {
       if (pet.stage !== 'egg') return no('The egg has already hatched.');
       pet.hatchAt -= 6 * 1000;
       return yes('You warm the egg. It wobbles.', 'wobble');
+    },
+
+    swapEgg(pet) {
+      if (pet.stage !== 'egg') return no('The egg has already hatched.');
+      pet.family = ORDER[(ORDER.indexOf(pet.family) + 1) % ORDER.length];
+      pet.form = FAMILIES[pet.family].egg;
+      return yes(`${NAMES[pet.form]}. ${FAMILIES[pet.family].about} live in this one.`, 'wobble');
     },
 
     meal(pet, now) {
@@ -342,6 +378,31 @@ const Pet = (() => {
     },
   };
 
+  // Tips for someone who has never had a virtual pet. Each one waits for you to
+  // do the thing it describes. [button to light up, action that finishes it, words]
+  const LESSONS = [
+    ['feed', 'meal', 'First, food. Press Feed, then Rice bowl.'],
+    ['play', 'finish', 'Now some fun. Press Play and pick any game.'],
+    ['stats', 'stats', 'Nice! Press Stats to see its hearts, age and more.'],
+    [null, 'cuddle', 'Last one: tap your pet to give it a cuddle.'],
+  ];
+
+  // Call this whenever the player does something. Returns true if a tip was finished.
+  function learn(pet, action) {
+    const lesson = LESSONS[pet.lesson];
+    if (!lesson || !action.startsWith(lesson[1])) return false;
+    pet.lesson++;
+    return true;
+  }
+
+  // How far it is to the next stage: { part: 0 to 1, minutes } or null for adults.
+  function growth(pet) {
+    if (!STAGES[pet.stage] || pet.stage === 'adult') return null;
+    const start = { bit: 0, nibble: STAGES.bit.endsAt, byte: STAGES.nibble.endsAt }[pet.stage];
+    const { endsAt } = STAGES[pet.stage];
+    return { part: (pet.age - start) / (endsAt - start), minutes: endsAt - pet.age };
+  }
+
   // The most urgent thing the pet needs, or null. This lights the call icon.
   function need(pet, now) {
     if (pet.stage === 'egg' || pet.stage === 'gone' || pet.paused) return null;
@@ -358,7 +419,7 @@ const Pet = (() => {
     return null;
   }
 
-  return { create, upgrade, advance, isAsleep, actions, need, NAMES, MAX_HEARTS };
+  return { create, upgrade, advance, isAsleep, actions, need, learn, growth, members, LESSONS, FAMILIES, NAMES, MAX_HEARTS };
 })();
 
 // Browsers ignore this line. It lets the tests (which run in Node) load the file.

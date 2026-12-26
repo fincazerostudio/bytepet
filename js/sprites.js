@@ -123,6 +123,7 @@ const ICONS = {
   medicine: ['.......kkk..', '......krrrk.', '.....krwrrrk', '....krwrrrRk', '...kwrrrrRk.', '..kwwwrrRk..', '.kwwwwwRk...', 'kwwwwwlk....', 'kwwwwlk.....', '.kwllk......', '..kkk.......'],
   stats: ['..kkk..kkk..', '.krrrkkrrrk.', 'krwwrrrrrrrk', 'krwrrrrrrrRk', 'krrrrrrrrrRk', '.krrrrrrrRk.', '..krrrrrRk..', '...krrrRk...', '....krRk....', '.....kk.....'],
   scold: ['.kkkkkkkkkk.', 'kwwwwwwwwwwk', 'kwwwwrrwwwwk', 'kwwwwrrwwwwk', 'kwwwwrrwwwwk', 'kwwwwwwwwwwk', 'kwwwwrrwwwwk', 'kwwwwwwwwwwk', '.kkkwwkkkkk.', '...kwk......', '...kk.......'],
+  egg: ['....kkkk....', '...kwwwwk...', '..kwwwwwwk..', '..kwbwwwwk..', '.kwbbbwwwwk.', '.kwwbwwwrwk.', '.kwwwwwrrrk.', '.kwwwwwwrwk.', '..kwwgwwwk..', '...kgggwk...', '....kkkk....'],
   cookie: ['...kkkkkk...', '..koooookk..', '.koookooook.', 'kookoooookok', 'kooooookoook', 'kookooooooyk', 'koooookooyyk', '.kooooooyyk.', '..kkyyyykk..', '....kkkk....'],
   catch: ['kkkkkkkkkkkk', 'kkwwwwwwwwkk', 'kwkwwwwwwkwk', 'kwwkwwwwkwwk', 'kwwwkwwkwwwk', 'kwwwwkkwwwwk', 'kwwwwwwwwwwk', 'kkkkkkkkkkkk'],
   quiz: ['...kkkkkk...', '..kyyyyyyk..', '.kyykkkkyyk.', '.kkkk..kyyk.', '......kyyk..', '.....kyyk...', '....kyyk....', '....kkkk....', '....kyyk....', '....kkkk....'],
