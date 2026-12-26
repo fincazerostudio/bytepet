@@ -1,0 +1,299 @@
+/*
+  pet.js - THE RULES
+  ------------------
+  This file knows what a pet is and how time changes it. It never touches the
+  screen, so the rules can be tested without opening a browser.
+
+  Big idea: the game does not run while the page is closed. We save the time of
+  the last update (lastTick). When you come back, advance() replays every minute
+  you missed, one by one, so the pet got hungry "while you were away".
+*/
+const Pet = (() => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60; // pet clocks count in minutes, so an hour is 60
+  const DAY = 24 * HOUR;
+
+  const MAX_HEARTS = 4;
+  const EGG_TIME = MINUTE;
+  const BEDTIME = 23;
+  const WAKE_UP = 8;
+
+  // How many awake minutes it takes to lose one heart, and when the stage ends.
+  const STAGES = {
+    bit: { food: 30, fun: 25, poop: 25, endsAt: 1 * HOUR, next: 'nibble' },
+    nibble: { food: 75, fun: 90, poop: 200, endsAt: 1 * DAY, next: 'byte' },
+    byte: { food: 100, fun: 110, poop: 240, endsAt: 3 * DAY, next: 'adult' },
+    adult: { food: 130, fun: 140, poop: 280, endsAt: Infinity },
+  };
+
+  const NAMES = {
+    egg: 'Egg', bit: 'Bit', nibble: 'Nibble', byte: 'Byte',
+    guardian: 'Guardian', kernel: 'Kernel', glitch: 'Glitch', gone: 'Gone',
+  };
+
+  function create(now, name = 'Byte', shell = 'coral') {
+    return {
+      version: 1,
+      name, shell,
+      stage: 'egg',      // egg, bit, nibble, byte, adult or gone
+      form: 'egg',       // which drawing to use; adults have three
+      hatchAt: now + EGG_TIME,
+      lastTick: now,     // the last moment the rules were run
+      savedAt: 0,
+      age: 0,            // minutes since hatching
+      food: 2, fun: 2,   // hearts, 0 to 4
+      weight: 5,
+      poops: 0,
+      sick: false, doses: 0,
+      lights: true, awakeUntil: 0,
+      paused: false,
+      smarts: 0,         // quiz answers you got right
+      best: 0,           // high score in the catch game
+      mistakes: 0,       // times you left the pet needing something too long
+      snackLoad: 0,      // too many snacks close together causes sickness
+      // Stopwatches, in awake minutes.
+      clock: { food: 0, fun: 0, poop: 0, snack: 0, starving: 0, bored: 0, dirty: 0, sick: 0, lit: 0 },
+    };
+  }
+
+  function isAsleep(pet, time) {
+    if (!['nibble', 'byte', 'adult'].includes(pet.stage)) return false;
+    if (time < pet.awakeUntil) return false;
+    const hour = new Date(time).getHours();
+    return hour >= BEDTIME || hour < WAKE_UP;
+  }
+
+  // Bring the pet up to date. Returns true if at least one minute was replayed.
+  function advance(pet, now) {
+    if (pet.stage === 'gone') return false;
+    if (pet.paused) { pet.lastTick = now; return false; }
+
+    if (pet.stage === 'egg') {
+      if (now < pet.hatchAt) return false;
+      pet.stage = pet.form = 'bit';
+      pet.lastTick = pet.hatchAt;
+    }
+
+    let changed = false;
+    while (pet.lastTick + MINUTE <= now && pet.stage !== 'gone') {
+      pet.lastTick += MINUTE;
+      liveOneMinute(pet, pet.lastTick);
+      changed = true;
+    }
+    return changed;
+  }
+
+  function liveOneMinute(pet, time) {
+    const c = pet.clock;
+    pet.age++;
+    growUp(pet);
+
+    // Sleeping pets do not get hungry. They only want the lights off.
+    if (isAsleep(pet, time)) {
+      if (pet.lights && ++c.lit === 30) pet.mistakes++;
+      return;
+    }
+    if (c.lit > 0 || !pet.lights) { c.lit = 0; pet.lights = true; }
+
+    const speed = STAGES[pet.stage];
+    if (++c.food >= speed.food) { c.food = 0; pet.food = Math.max(0, pet.food - 1); }
+    if (++c.fun >= speed.fun) { c.fun = 0; pet.fun = Math.max(0, pet.fun - 1); }
+    if (++c.poop >= speed.poop) { c.poop = 0; pet.poops = Math.min(4, pet.poops + 1); }
+    if (++c.snack >= 90) { c.snack = 0; pet.snackLoad = Math.max(0, pet.snackLoad - 1); }
+
+    // An empty heart bar for a full hour counts as one care mistake.
+    c.starving = pet.food === 0 ? c.starving + 1 : 0;
+    c.bored = pet.fun === 0 ? c.bored + 1 : 0;
+    c.dirty = pet.poops >= 3 ? c.dirty + 1 : 0;
+    if (c.starving === 60) pet.mistakes++;
+    if (c.bored === 60) pet.mistakes++;
+
+    if (!pet.sick && (c.starving >= 6 * HOUR || c.dirty >= 3 * HOUR)) getSick(pet);
+    if (pet.sick && ++c.sick >= 30 * HOUR) pet.stage = pet.form = 'gone';
+  }
+
+  function growUp(pet) {
+    if (pet.age < STAGES[pet.stage].endsAt) return;
+    pet.stage = STAGES[pet.stage].next;
+    pet.form = pet.stage;
+    if (pet.stage === 'adult') {
+      // How you raised it decides who it becomes.
+      if (pet.mistakes <= 3 && pet.smarts >= 15) pet.form = 'guardian';
+      else if (pet.mistakes <= 8) pet.form = 'kernel';
+      else pet.form = 'glitch';
+    }
+  }
+
+  function getSick(pet) {
+    pet.sick = true;
+    pet.doses = 2;
+    pet.clock.sick = 0;
+  }
+
+  /*
+    ACTIONS - what the player can do.
+    Each one changes the pet and returns what happened:
+      ok      did it work?
+      say     the sentence shown under the toy
+      anim    which little animation to play
+  */
+  const yes = (say, anim) => ({ ok: true, say, anim });
+  const no = (say) => ({ ok: false, say, anim: 'no' });
+
+  // Checks shared by every action. Returns a refusal, or null if all is well.
+  function blocked(pet, now) {
+    if (pet.stage === 'gone') return no(`${pet.name} has left. Start a new egg when you are ready.`);
+    if (pet.stage === 'egg') return no('It is still an egg. Tap the screen to help it hatch.');
+    if (pet.paused) return no(`${pet.name} is on pause. Press Resume first.`);
+    if (isAsleep(pet, now)) return no(`${pet.name} is asleep. Use the light to wake it for half an hour.`);
+    return null;
+  }
+
+  const actions = {
+    warmEgg(pet) {
+      if (pet.stage !== 'egg') return no('The egg has already hatched.');
+      pet.hatchAt -= 6 * 1000;
+      return yes('You warm the egg. It wobbles.', 'wobble');
+    },
+
+    meal(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.sick) return no(`${pet.name} feels too sick to eat. Try medicine.`);
+      if (pet.food >= MAX_HEARTS) return no(`${pet.name} is full.`);
+      pet.food++;
+      pet.weight++;
+      pet.clock.food = 0;
+      return yes(`${pet.name} eats a rice bowl. Food is now ${pet.food} of 4.`, 'meal');
+    },
+
+    snack(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.sick) return no(`${pet.name} feels too sick to eat. Try medicine.`);
+      pet.fun = Math.min(MAX_HEARTS, pet.fun + 1);
+      pet.weight += 2;
+      pet.snackLoad++;
+      if (pet.snackLoad >= 5) {
+        getSick(pet);
+        return yes('That was one cookie too many. Now it has a tummy ache.', 'snack');
+      }
+      return yes(`${pet.name} munches a cookie. Tasty, but go easy on them.`, 'snack');
+    },
+
+    light(pet, now) {
+      const asleep = isAsleep(pet, now);
+      if (!asleep) {
+        const stop = blocked(pet, now);
+        if (stop) return stop;
+        return no(`${pet.name} is wide awake, so the light stays on. Bedtime is 11 PM.`);
+      }
+      if (pet.paused) return blocked(pet, now);
+      if (pet.lights) {
+        pet.lights = false;
+        return yes('Lights off. Good night.', null);
+      }
+      pet.lights = true;
+      pet.awakeUntil = now + 30 * MINUTE;
+      return yes(`${pet.name} wakes up for half an hour.`, 'happy');
+    },
+
+    medicine(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (!pet.sick) return no(`${pet.name} is healthy. No medicine needed.`);
+      pet.doses--;
+      if (pet.doses > 0) return yes('One more dose should do it.', 'medicine');
+      pet.sick = false;
+      pet.snackLoad = 0;
+      pet.clock.sick = pet.clock.starving = pet.clock.dirty = 0;
+      return yes(`${pet.name} feels better!`, 'happy');
+    },
+
+    clean(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.poops === 0) return no('The floor is already clean.');
+      pet.poops = 0;
+      pet.clock.dirty = 0;
+      return yes('Whoosh. All clean.', 'clean');
+    },
+
+    canPlay(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.sick) return no(`${pet.name} is too sick to play. Try medicine.`);
+      return yes('', null);
+    },
+
+    finishQuiz(pet, now, right, total) {
+      pet.smarts += right;
+      pet.weight = Math.max(5, pet.weight - 1);
+      if (right * 2 <= total) return no(`${right} of ${total}. Good practice, try again!`);
+      pet.fun = Math.min(MAX_HEARTS, pet.fun + (right === total ? 2 : 1));
+      pet.clock.fun = 0;
+      return yes(`${right} of ${total} right. ${pet.name} had fun!`, 'happy');
+    },
+
+    finishCatch(pet, now, score) {
+      const record = score > pet.best;
+      if (record) pet.best = score;
+      pet.weight = Math.max(5, pet.weight - 1);
+      if (score < 8) return no(`You caught ${score}. Catch 8 to cheer ${pet.name} up.`);
+      pet.fun = Math.min(MAX_HEARTS, pet.fun + (score >= 20 ? 2 : 1));
+      pet.clock.fun = 0;
+      return yes(`You caught ${score}! ${record ? 'New high score!' : `The record is ${pet.best}.`}`, 'happy');
+    },
+
+    // Petting is free. It changes nothing except your mood.
+    cuddle(pet, now) {
+      const stop = blocked(pet, now);
+      if (stop) return stop;
+      if (pet.sick) return no(`${pet.name} leans on you. It needs medicine.`);
+      const lines = ['does a happy hop.', 'boops you back.', 'makes a tiny modem noise.', 'thinks you are the best.', 'wiggles.'];
+      return yes(`${pet.name} ${lines[Math.floor(Math.random() * lines.length)]}`, 'happy');
+    },
+
+    pause(pet, now) {
+      if (pet.stage === 'gone') return blocked(pet, now);
+      if (pet.paused && pet.stage === 'egg') pet.hatchAt = now + EGG_TIME;
+      pet.paused = !pet.paused;
+      pet.lastTick = now;
+      return yes(pet.paused ? 'Paused. No time passes until you press Resume.' : 'Welcome back! Time is moving again.', null);
+    },
+
+    // The time machine: pretend the last update was an hour earlier.
+    skipHour(pet, now) {
+      if (pet.stage === 'gone' || pet.paused) return blocked(pet, now);
+      const hour = 60 * MINUTE;
+      if (pet.stage === 'egg') pet.hatchAt = now;
+      else { pet.lastTick -= hour; pet.awakeUntil -= hour; }
+      advance(pet, now);
+      return yes(isAsleep(pet, now)
+        ? `An hour passed, but ${pet.name} is asleep, and sleeping pets do not get hungry.`
+        : 'You skipped ahead one hour.', null);
+    },
+  };
+
+  // The most urgent thing the pet needs, or null. This lights the call icon.
+  function need(pet, now) {
+    if (pet.stage === 'egg' || pet.stage === 'gone' || pet.paused) return null;
+    if (isAsleep(pet, now)) return pet.lights ? `${pet.name} is asleep with the light on. Turn it off.` : null;
+    if (pet.sick) return `${pet.name} is sick and needs medicine.`;
+    if (pet.food === 0) return `${pet.name} is starving.`;
+    if (pet.fun === 0) return `${pet.name} is bored.`;
+    if (pet.poops >= 3) return 'The floor needs cleaning.';
+    return null;
+  }
+
+  function ageText(pet) {
+    const days = Math.floor(pet.age / DAY);
+    const hours = Math.floor((pet.age % DAY) / HOUR);
+    return days ? `${days}d ${hours}h` : `${hours}h ${pet.age % HOUR}m`;
+  }
+
+  return { create, advance, isAsleep, actions, need, ageText, NAMES, MAX_HEARTS };
+})();
+
+// Browsers ignore this line. It lets the tests (which run in Node) load the file.
+if (typeof module !== 'undefined') module.exports = Pet;
