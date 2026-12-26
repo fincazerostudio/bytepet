@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" data-shell="coral" data-screen="colour">
+<head>
+<meta charset="utf-8">
+<title>Byte Pet</title>
+<meta name="claude:search" content="A virtual pet game in the style of a 1990s Tamagotchi, made to fill a tablet screen. Hatch an egg, feed it, clean up, discipline it and play three mini games, including an IT and security quiz. A large glossy egg-shaped toy with a colour or classic pixel screen sits in a dark pixel-art homelab room. An options menu holds the sticker album, shells, settings, help and the pet's live variables.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#120c0b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Byte Pet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="scene" id="scene">
+  <img class="room" src="img/room.webp" alt="">
+
+  <div class="toy" id="toy">
+    <!-- The plastic shell is drawn with shapes. Its colours come from style.css. -->
+    <svg class="shell" viewBox="0 0 430 500" aria-hidden="true">
+      <defs>
+        <path id="egg" d="M215 30C341 30 422 152 422 286C422 414 335 492 215 492S8 414 8 286C8 152 89 30 215 30Z"/>
+        <clipPath id="inside"><use href="#egg"/></clipPath>
+        <radialGradient id="body" cx=".34" cy=".2" r=".95">
+          <stop class="light" offset="0"/><stop class="main" offset=".42"/><stop class="dark" offset="1"/>
+        </radialGradient>
+        <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#8d959c"/><stop offset=".6" stop-color="#e6eaed"/><stop offset="1" stop-color="#596067"/></linearGradient>
+        <pattern id="traces" width="86" height="92" patternUnits="userSpaceOnUse">
+          <path d="M0 14H28L42 28V60L56 74H86M14 92V66L28 52M70 0V30L60 40V52M86 46H74" fill="none" stroke="#e8c15a" stroke-width="2.2"/>
+          <g fill="#e8c15a"><circle cx="28" cy="52" r="4"/><circle cx="60" cy="54" r="4"/><circle cx="72" cy="46" r="4"/></g>
+        </pattern>
+      </defs>
+      <g fill="none" stroke="url(#metal)" transform="translate(15)"><circle cx="200" cy="20" r="15" stroke-width="6"/></g>
+      <g fill="url(#metal)" transform="translate(15)"><circle cx="216" cy="6" r="4.5"/><circle cx="227" cy="2" r="4.5"/><circle cx="238" cy="0" r="4.5"/></g>
+      <use href="#egg" fill="url(#body)"/>
+      <g clip-path="url(#inside)">
+        <g class="circuit">
+          <rect width="430" height="500" fill="#0d5a43" opacity=".55"/><rect width="430" height="500" fill="url(#traces)" opacity=".75"/>
+          <g fill="#16201c"><rect x="342" y="380" width="42" height="34" rx="3"/><rect x="70" y="112" width="34" height="26" rx="3"/></g>
+          <circle cx="74" cy="398" r="24" fill="url(#metal)"/><circle cx="74" cy="398" r="18" fill="none" stroke="#596067"/>
+          <use href="#egg" fill="url(#body)" opacity=".42"/>
+        </g>
+        <g class="print">
+            <path d="M84 436q7-13 14 0t14 0"/><path d="M322 442l15 9M314 456l15 9"/>
+            <path d="M34 350l14 8-14 9z"/><circle cx="396" cy="360" r="6"/>
+          </g>
+        <use href="#egg" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="22"/>
+        <path d="M24 330C40 430 126 480 215 480S390 430 406 330C396 412 312 460 215 460S34 412 24 330Z" fill="#fff" opacity=".16"/>
+        <path d="M58 214C78 128 136 62 196 54C150 82 104 138 88 210C82 232 52 236 58 214Z" fill="url(#gloss)"/>
+        <path d="M374 176C392 210 401 250 401 290" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".32"/>
+      </g>
+      <use href="#egg" fill="none" stroke="url(#edge)" stroke-width="3"/>
+      <use href="#egg" class="seam" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.6" transform="translate(215 266) scale(.95) translate(-215 -266)"/>
+    </svg>
+
+    <h1>Byte Pet</h1>
+    <div class="frame">
+      <span id="call" title="Lights up when your pet needs you"></span>
+      <div class="glass">
+        <canvas id="lcd" role="img" aria-label="The toy's screen. What happens is also written in words beside the toy."></canvas>
+      </div>
+    </div>
+    <div class="deck" id="deck" role="group" aria-label="What to do"></div>
+  </div>
+  <div class="dock">
+    <p id="say" role="status"></p>
+    <label class="tape"><span class="hush">Name</span><input id="name" maxlength="10" autocomplete="off" spellcheck="false"></label>
+    <div class="meters" id="meters">
+      <span>Food</span><div class="bar food" id="bar-food" role="meter" aria-label="Food" aria-valuemin="0" aria-valuemax="4"><i></i><i></i><i></i><i></i></div>
+      <span>Fun</span><div class="bar fun" id="bar-fun" role="meter" aria-label="Fun" aria-valuemin="0" aria-valuemax="4"><i></i><i></i><i></i><i></i></div>
+      <span id="growth-text"></span><div class="growth" id="bar-growth"></div>
+    </div>
+    <button id="open-options"><svg viewBox="0 0 11 11" aria-hidden="true"><path d="M4 0h3v2h1V1h2v2H9v1h2v3H9v1h1v2H8V9H7v2H4V9H3v1H1V8h1V7H0V4h2V3H1V1h2v1h1zM4 4v3h3V4z" fill-rule="evenodd"/></svg><span>Options</span></button>
+  </div>
+</main>
+
+<dialog id="options" aria-label="Options">
+  <nav role="tablist" aria-label="Options">
+    <button role="tab" id="tab-album" aria-controls="page-album" aria-selected="true">Stickers</button>
+    <button role="tab" id="tab-style" aria-controls="page-style" aria-selected="false" tabindex="-1">Style</button>
+    <button role="tab" id="tab-settings" aria-controls="page-settings" aria-selected="false" tabindex="-1">Settings</button>
+    <button role="tab" id="tab-guide" aria-controls="page-guide" aria-selected="false" tabindex="-1">How to play</button>
+    <button role="tab" id="tab-code" aria-controls="page-code" aria-selected="false" tabindex="-1">Peek inside</button>
+  </nav>
+  <button id="close-options">Back to pet</button>
+
+  <section class="page album" id="page-album" role="tabpanel" aria-labelledby="tab-album">
+    <h2>Sticker album</h2>
+    <p><span id="album-count"></span>. Five eggs, five families. Who your pet becomes depends on how you treat it. One is a secret, and any of them can be a rare shiny.</p>
+    <div id="album"></div>
+  </section>
+
+  <section class="page" id="page-style" role="tabpanel" aria-labelledby="tab-style" hidden>
+    <h2>Style</h2>
+    <fieldset class="shells">
+      <legend>Shell</legend>
+      <label class="coral" title="Coral"><input type="radio" name="shell" value="coral"><span>Coral</span></label>
+      <label class="pool" title="Pool"><input type="radio" name="shell" value="pool"><span>Pool</span></label>
+      <label class="gum" title="Bubblegum"><input type="radio" name="shell" value="gum"><span>Bubblegum</span></label>
+      <label class="slate" title="Midnight"><input type="radio" name="shell" value="slate"><span>Midnight</span></label>
+      <label class="clear" title="See-through"><input type="radio" name="shell" value="clear"><span>Clear</span></label>
+    </fieldset>
+    <fieldset class="screens">
+      <legend>Screen</legend>
+      <label><input type="radio" name="screen" value="colour"><span>Colour, like a 1998 handheld</span></label>
+      <label><input type="radio" name="screen" value="classic"><span>Classic, like the 1996 original</span></label>
+    </fieldset>
+  </section>
+
+  <section class="page" id="page-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h2>Settings</h2>
+    <div class="setting"><div><h3>Pause</h3><p id="pause-now"></p></div><button id="pause">Pause</button></div>
+    <div class="setting"><div><h3>Sound</h3><p id="sound-now"></p></div><button id="sound">Turn off</button></div>
+    <div class="setting" id="full-row"><div><h3>Full screen</h3><p>Hides the browser, so only the game shows.</p></div><button id="full">Go full screen</button></div>
+    <div class="setting"><div><h3>New egg</h3><p>Start over with a new pet. Your album stays.</p></div><button id="restart">Start over</button></div>
+    <div class="setting" id="confirm" hidden><div><h3>Are you sure?</h3><p>This replaces the pet you have now.</p></div><button id="restart-yes">Yes, new egg</button><button id="restart-no">Keep my pet</button></div>
+  </section>
+
+  <section class="page" id="page-guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
+    <h2>How to play</h2>
+    <p>Your job is simple: keep the Food and Fun bars from running out, and your pet grows into something new. Pick an egg before it hatches, because each egg is a different family.</p>
+    <p>Press a button to look after your pet. Tap the pet itself to cuddle it. When the red light above the screen comes on, it needs you, and the button that helps will glow.</p>
+    <p>If the light is on but nothing glows, it may just be fussing. Check its stats, then scold it. Time keeps going when the game is closed, so pause it if you are going away.</p>
+    <dl id="guide"></dl>
+  </section>
+
+  <section class="page code" id="page-code" role="tabpanel" aria-labelledby="tab-code" hidden>
+    <h2>Peek inside</h2>
+    <p>These are the real variables running your pet, live. Skip an hour and watch them change.</p>
+    <div class="skip"><button id="skip">Skip 1 hour</button><p id="skip-now" role="status"></p></div>
+    <table>
+      <thead class="hush"><tr><th scope="col">Variable</th><th scope="col">Value</th><th scope="col">What it means</th></tr></thead>
+      <tbody id="peek"></tbody>
+    </table>
+  </section>
+</dialog>
+<script src="js/pet.js"></script>
+<script src="js/quiz.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/creatures.js"></script>
+<script src="js/screen.js"></script>
+<script src="js/save.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
