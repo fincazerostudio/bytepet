@@ -4,11 +4,12 @@
   Connects everything: it listens for button presses, asks pet.js what happens,
   and tells screen.js what to draw. Twice a second it runs tick().
 */
-{
+if (!CSS.supports('color', 'color-mix(in oklab, red, blue)')) {
+  // An old browser would draw the toy wrongly, so say what to do instead.
+  document.body.textContent = 'Byte Pet needs a newer browser. On Android, update "Android System WebView" and Chrome in the Play Store, then open it again.';
+} else {
   const $ = (id) => document.getElementById(id);
-  const MENU = ['feed', 'light', 'play', 'medicine', 'clean', 'stats', 'scold'];
-  const LABELS = { feed: 'Feed', light: 'Light', play: 'Play', medicine: 'Medicine', clean: 'Clean', stats: 'Health meter', scold: 'Discipline' };
-  // Two icons open a small menu. Each line is [what to run, title, note, picture].
+  // Feed and Play open a small menu. Each line is [what to run, title, note, picture].
   const LISTS = {
     feed: [['meal', 'RICE BOWL', '+1 FOOD', 'meal'], ['snack', 'COOKIE', '+1 FUN', 'snack']],
     play: [['catch', 'CATCH', 'DODGE BUGS', 'packet'], ['guess', 'LEFT OR RIGHT', 'THE CLASSIC', 'arrow'], ['quiz', 'QUIZ', 'GET SMART', 'note']],
@@ -20,9 +21,8 @@
   const stored = Save.load();
   let pet = stored || Pet.create(Date.now());
   let touched = Boolean(stored);  // false until you do something with a new egg
-  let mode = 'home';     // home, feed, play, stats, clock, quiz, catch or guess
-  let icon = -1;         // which icon is highlighted, -1 for none
-  let row = 0;           // which line of a menu is highlighted
+  let mode = 'home';     // home, feed, play, stats, quiz, catch or guess
+  let page = 0;          // which page of the health meter is showing
   let quiz = null;       // the quiz being played, if any
   let game = null;       // the catch game being played, if any
   let guess = null;      // the left or right game being played, if any
@@ -31,7 +31,10 @@
   let frame = 1;
   let lastForm = pet.form;
   let sound = true;
-  try { sound = localStorage.getItem('bytepet-sound') !== 'off'; } catch { /* keep default */ }
+  try {
+    sound = localStorage.getItem('bytepet-sound') !== 'off';
+    if (localStorage.getItem('bytepet-screen') === 'classic') Screen.style = 'classic';
+  } catch { /* keep the defaults */ }
 
   /* ---------- sound ---------- */
   let audio;
@@ -71,13 +74,12 @@
   }
   function save() { touched = true; Save.store(pet); }
 
-  function openIcon(name) {
-    icon = MENU.indexOf(name);
-    row = 0;
+  function open(name) {
+    page = 0;
     mode = 'home';
     anim = null;
     if (name === 'feed') { mode = 'feed'; say('Rice fills food. A cookie adds fun.'); beep(660); }
-    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance. Press A for the next page.`); beep(660); }
+    else if (name === 'stats') { mode = 'stats'; say(`${pet.name} at a glance.`); beep(660); }
     else if (name === 'play') { if (canPlay()) { mode = 'play'; say('Pick a game.'); beep(660); } }
     else act(name);
     render();
@@ -106,7 +108,7 @@
     mode = 'catch';
     game = { lane: 1, things: [], score: 0, lives: 3, wait: 10 };
     game.timer = setInterval(stepCatch, 50);
-    say('Catch the packets, dodge the bugs. A goes left, C goes right, B stops.');
+    say('Catch the packets, dodge the bugs. Tap the left or right side to move.');
     beep(523, 784);
   }
 
@@ -142,7 +144,7 @@
   function startGuess() {
     mode = 'guess';
     guess = { round: 1, right: 0, turn: 0, won: false };
-    say('Which way will it look? A is left, B is right. Win 3 of 5.');
+    say('Which way will it look? Win 3 of 5.');
     beep(523, 784);
   }
 
@@ -170,12 +172,11 @@
     while (picked.length < ROUNDS) picked.push(deck.splice(Math.floor(Math.random() * deck.length), 1)[0]);
     quiz = { picked, round: 0, right: 0, flipped: Math.random() < 0.5, answer: null };
     mode = 'quiz';
-    say(`Question 1 of ${ROUNDS}. Press A or B.`);
+    say(`Question 1 of ${ROUNDS}.`);
     beep(660, 880);
   }
 
   function answerQuiz(choice) {
-    if (quiz.answer !== null) return nextQuestion();
     const correct = (choice === 0) !== quiz.flipped;
     quiz.answer = correct;
     if (correct) { quiz.right++; beep(988, 1319); } else beep(330, 220);
@@ -188,7 +189,7 @@
     if (quiz.round < ROUNDS) {
       quiz.answer = null;
       quiz.flipped = Math.random() < 0.5;
-      say(`Question ${quiz.round + 1} of ${ROUNDS}. Press A or B.`);
+      say(`Question ${quiz.round + 1} of ${ROUNDS}.`);
       beep(660);
       return render();
     }
@@ -199,39 +200,72 @@
 
   function goHome() {
     if (game) clearInterval(game.timer);
-    mode = 'home'; quiz = null; game = null; guess = null; icon = -1;
+    mode = 'home'; quiz = null; game = null; guess = null;
   }
 
-  /* ---------- the three buttons ---------- */
-  function press(button) {
-    if (mode === 'clock') { goHome(); beep(440); return render(); }
-    if (pet.stage === 'egg' && button !== 'B') return act('warmEgg');
-    if (mode === 'guess') {
-      if (button === 'C') { goHome(); say('Game stopped.'); beep(440); return render(); }
-      return makeGuess(button === 'A' ? -1 : 1);
-    }
-    if (mode === 'catch') {
-      if (button === 'B') { goHome(); say('Game stopped.'); beep(440); return render(); }
-      return moveCatch(button === 'A' ? -1 : 1);
+  function stop(words) { goHome(); say(words || greeting()); beep(440); render(); }
+
+  /* ---------- the buttons on the toy ---------- */
+  // Every mode has its own set of buttons, in one or two rows. A button is
+  // { name, label, icon, color, run }.
+  const button = (name, label, icon, color, run) => ({ name, label, icon, color, run });
+  const BACK = button('back', 'Back', null, 'plain', () => stop());
+
+  function deck() {
+    if (pet.stage === 'egg') return [[button('warm', 'Keep it warm', 'stats', 'yellow', () => act('warmEgg'))]];
+    if (mode === 'feed') return [[button('meal', 'Rice bowl', 'feed', 'orange', () => choose(0)), button('snack', 'Cookie', 'cookie', 'pink', () => choose(1))], [BACK]];
+    if (mode === 'play') return [[button('catch', 'Catch', 'catch', 'blue', () => choose(0)), button('guess', 'Guess', 'guess', 'orange', () => choose(1)), button('quiz', 'Quiz', 'quiz', 'green', () => choose(2))], [BACK]];
+    if (mode === 'stats') return [[button('page', 'Next page', null, 'yellow', turnPage)], [BACK]];
+    if (mode === 'catch' || mode === 'guess') {
+      const go = mode === 'catch' ? moveCatch : makeGuess;
+      return [[button('left', 'Left', 'left', 'orange', () => go(-1)), button('right', 'Right', 'right', 'blue', () => go(1))], [button('stop', 'Stop', null, 'plain', () => stop('Game stopped.'))]];
     }
     if (mode === 'quiz') {
-      if (button === 'C') { goHome(); say('Quiz stopped.'); beep(440); return render(); }
-      return answerQuiz(button === 'A' ? 0 : 1);
+      if (quiz.answer !== null) return [[button('next', quiz.round + 1 < ROUNDS ? 'Next question' : 'Finish', null, 'yellow', nextQuestion)]];
+      const [, right, wrong] = quiz.picked[quiz.round];
+      const [a, b] = quiz.flipped ? [wrong, right] : [right, wrong];
+      return [[button('a', a, null, 'orange', () => answerQuiz(0)), button('b', b, null, 'blue', () => answerQuiz(1))], [button('stop', 'Stop', null, 'plain', () => stop('Quiz stopped.'))]];
     }
-    if (button === 'C') { goHome(); say(greeting()); beep(440); return render(); }
-    if (LISTS[mode]) {
-      if (button === 'A') { row = (row + 1) % LISTS[mode].length; beep(660); return render(); }
-      return choose(row);
-    }
-    if (mode === 'stats') { row = 1 - row; beep(660); return render(); }
-    if (button === 'A') { icon = (icon + 1) % MENU.length; say(LABELS[MENU[icon]] + '. Press B to choose it.'); beep(660); return render(); }
-    if (icon >= 0) return openIcon(MENU[icon]);
-    // B with nothing picked shows the clock, like the real one.
-    mode = 'clock';
-    say('The time. Press any button to go back.');
-    beep(660);
-    render();
+    return [
+      ['feed', 'play', 'clean', 'light'].map((name) => button(name, ...ACTIONS[name], () => open(name))),
+      ['medicine', 'stats', 'scold'].map((name) => button(name, ...ACTIONS[name], () => open(name))),
+    ];
   }
+  const ACTIONS = {
+    feed: ['Feed', 'feed', 'orange'], play: ['Play', 'play', 'blue'], clean: ['Clean', 'clean', 'aqua'], light: ['Light', 'light', 'violet'],
+    medicine: ['Heal', 'medicine', 'green'], stats: ['Stats', 'stats', 'yellow'], scold: ['Scold', 'scold', 'pink'],
+  };
+
+  // Only rebuild the buttons when the set changes, so a press is never lost.
+  let deckShown = '';
+  function renderDeck() {
+    const rows = deck();
+    const key = JSON.stringify(rows);
+    if (key === deckShown) return;
+    deckShown = key;
+    const hadFocus = $('deck').contains(document.activeElement);
+    $('deck').replaceChildren(...rows.map((row) => {
+      const line = document.createElement('div');
+      line.append(...row.map(({ name, label, icon, color, run }) => {
+        const b = document.createElement('button');
+        b.id = 'do-' + name;
+        b.className = `key ${color}${icon ? '' : ' wide'}`;
+        const face = document.createElement('span');
+        if (icon) face.innerHTML = Screen.iconSvg(icon);
+        const words = document.createElement('b');
+        words.textContent = label;
+        face.append(words);
+        b.append(face);
+        b.addEventListener('click', run);
+        return b;
+      }));
+      return line;
+    }));
+    $('deck').dataset.mode = pet.stage === 'egg' ? 'egg' : mode;
+    if (hadFocus) $('deck').querySelector('button')?.focus();
+  }
+
+  function turnPage() { page = (page + 1) % 3; beep(660); render(); }
 
   // Tapping the screen itself also works.
   function tapScreen(event) {
@@ -239,16 +273,14 @@
     const y = (event.clientY - area.top) / area.height * Screen.H;
     if (pet.stage === 'egg') return act('warmEgg');
     const side = event.clientX < area.left + area.width / 2 ? -1 : 1;
-    if (mode === 'clock') { goHome(); return render(); }
-    if (mode === 'catch') return moveCatch(side);
+    if (mode === 'catch') return; // handled by the whole scene, below
     if (mode === 'guess') return makeGuess(side);
     if (LISTS[mode]) return choose(Math.max(0, Math.min(LISTS[mode].length - 1, Math.floor((y - 11) / 17))));
     if (mode === 'quiz') {
-      if (quiz.answer !== null) return nextQuestion();
-      if (y >= 28) answerQuiz(y < 43 ? 0 : 1);
+      if (quiz.answer !== null) nextQuestion();
       return;
     }
-    if (mode === 'stats') { row = 1 - row; return render(); }
+    if (mode === 'stats') return turnPage();
     // Show what it needs first. If it needs nothing, tapping pets it.
     if (Pet.need(pet, Date.now()) || pet.stage === 'gone' || Pet.isAsleep(pet, Date.now())) { say(greeting()); return render(); }
     act('cuddle');
@@ -284,10 +316,11 @@
       return;
     }
     if (asleep && !pet.lights) {
-      S.clear(2);
       const z = frame % 4;
-      S.text('Z', 45, 24 - z, 0); S.text('Z', 51, 16 - z, 1); S.text('Z', 57, 8 - z, 0);
+      if (S.style === 'classic') S.clear(2); else S.room(frame, 0);
       S.creature(pet.form, 30, S.FLOOR, 'sleep', 1);
+      if (S.style !== 'classic') S.dim();
+      S.text('Z', 45, 24 - z, 0); S.text('Z', 51, 16 - z, 1); S.text('Z', 57, 8 - z, 0);
       return;
     }
     S.room(frame, new Date(now).getHours());
@@ -303,7 +336,7 @@
     for (let i = 0; i < pet.poops; i++) S.draw(PROPS.poop, 56 - (i % 2) * 8, i < 2 ? 39 : 32);
     S.creature(pet.form, x, y, mood(now), frame);
     const head = S.FLOOR - SPRITES[pet.form].half.length;
-    if (asleep) S.text('ZZZ', 46, head - 4 + frame % 2);
+    if (asleep) S.text('ZZZ', 46, head - 4 + frame % 2, S.color('#ffffff', 2));
     if (pet.sick && !asleep) S.draw(PROPS.skull, 47, 22);
     if (['meal', 'snack', 'medicine'].includes(anim?.name)) S.draw(PROPS[anim.name], 9, 36);
     if (anim?.name === 'happy') { S.draw(PROPS.heart, 17, head - 5 + frame % 2); S.draw(PROPS.heart, 45, head - 2 - frame % 2); }
@@ -323,7 +356,6 @@
     S.centered(mode === 'feed' ? 'FEED ' + pet.name : 'PLAY A GAME', 4);
     LISTS[mode].forEach(([, label, note, picture], i) => {
       const y = 11 + i * 17;
-      if (row === i) S.text('>', 3, y + 6);
       S.draw(PROPS[picture], 10 + Math.floor((11 - PROPS[picture][0].length) / 2), y + 8 - Math.floor(PROPS[picture].length / 2));
       S.text(label, 25, y + 2);
       S.text(note, 25, y + 9, 1);
@@ -332,17 +364,18 @@
 
   function drawStats() {
     const S = Screen;
+    if (page === 2) return drawClock(Date.now());
     S.centered(pet.name, 3);
-    S.text(`${row + 1}/2`, 66, 3, 1);
+    S.text(`${page + 1}/3`, 60, 3, 1);
     S.box(4, 10, 72, 1, 1);
-    if (row === 1) return drawMoreStats();
+    if (page === 1) return drawMoreStats();
     [['FOOD', pet.food], ['FUN', pet.fun]].forEach(([label, hearts], j) => {
       S.text(label, 6, 15 + j * 9);
       for (let i = 0; i < Pet.MAX_HEARTS; i++) S.draw(i < hearts ? PROPS.heart : PROPS.noHeart, 40 + i * 8, 15 + j * 9);
     });
     S.text('MANNERS', 6, 33);
     S.box(40, 33, 32, 5, 2); S.box(41, 34, 30, 3, 0);
-    S.box(41, 34, Math.round(pet.discipline * 0.3), 3, 2);
+    S.box(41, 34, Math.round(pet.discipline * 0.3), 3, S.color('#2f9e6b', 2));
     [['AGE', pet.years + (pet.years === 1 ? ' YEAR' : ' YEARS')], ['WEIGHT', pet.weight]].forEach(([label, value], j) => {
       S.text(label, 6, 42 + j * 9);
       S.text(value, 40, 42 + j * 9);
@@ -367,43 +400,39 @@
 
   function drawGuess() {
     const S = Screen;
-    S.text(`ROUND ${guess.round}`, 3, 2);
-    S.text(`WINS ${guess.right}`, 53, 2);
-    S.box(0, S.FLOOR, S.W, 1, 2);
+    S.box(0, 0, S.W, S.FLOOR, S.color('#ffd9a8', 0));
+    S.floor();
+    S.text(`ROUND ${guess.round}`, 9, 4);
+    S.text(`WINS ${guess.right}`, 48, 4);
     const { turn } = guess;
     S.creature(pet.form, 40 + turn * 14, S.FLOOR, turn ? (guess.won ? 'happy' : 'ok') : 'ok', turn ? 1 : frame);
     if (turn) S.centered(guess.won ? 'YOU GOT IT!' : 'FOOLED YOU!', 16);
-    else { S.text('A LEFT', 3, 16 + frame % 2); S.text('RIGHT B', 50, 16 + frame % 2); S.text('?', 39, 24 + frame % 2); }
+    else { S.centered('LEFT OR RIGHT?', 16 + frame % 2); }
   }
 
   function drawCatch() {
     const S = Screen;
-    S.text(game.score, 3, 2);
-    for (let i = 0; i < 3; i++) S.draw(i < game.lives ? PROPS.heart : PROPS.noHeart, 57 + i * 7, 2);
+    S.box(0, 0, S.W, S.FLOOR, S.color('#bfe9ff', 0));
+    S.floor();
+    S.text(game.score, 9, 4);
+    for (let i = 0; i < 3; i++) S.draw(i < game.lives ? PROPS.heart : PROPS.noHeart, 51 + i * 7, 4);
     for (let y = 10; y < S.FLOOR; y += 4) { S.dot(28, y, 1); S.dot(52, y, 1); }
-    S.box(0, S.FLOOR, S.W, 1, 2);
     S.creature(pet.form, LANES[game.lane], S.FLOOR, 'eat', Math.floor(game.wait / 5));
     for (const thing of game.things) S.draw(PROPS[thing.bug ? 'bug' : 'packet'], LANES[thing.lane] - 4, thing.y);
   }
 
   function drawQuiz() {
     const S = Screen;
-    const [question, right, wrong] = quiz.picked[quiz.round];
+    const [question, right] = quiz.picked[quiz.round];
     if (quiz.answer !== null) {
       S.centered(quiz.answer ? 'YES!' : 'NOT QUITE', 5);
       S.creature(pet.form, 40, 42, quiz.answer ? 'happy' : 'sad', frame);
       S.centered(right, 47);
-      S.centered('PRESS B', 56, 1);
       return;
     }
-    S.wrap(question).forEach((line, i) => S.centered(line, 4 + i * 8));
-    const answers = quiz.flipped ? [wrong, right] : [right, wrong];
-    answers.forEach((words, i) => {
-      const y = 30 + i * 15;
-      S.box(3, y, 9, 11, 2);
-      S.text('AB'[i], 6, y + 3, 0);
-      S.text(words, 15, y + 3);
-    });
+    S.wrap(question).forEach((line, i) => S.centered(line, 5 + i * 8));
+    S.floor();
+    S.creature(pet.form, 40, S.FLOOR, 'ok', frame);
   }
 
   function render() {
@@ -412,24 +441,37 @@
     if (LISTS[mode]) drawMenu();
     else if (mode === 'catch') drawCatch();
     else if (mode === 'stats') drawStats();
-    else if (mode === 'clock') drawClock(now);
     else if (mode === 'guess') drawGuess();
     else if (mode === 'quiz') drawQuiz();
     else drawHome(now);
     Screen.paint();
 
-    MENU.forEach((name, i) => $('icon-' + name).classList.toggle('on', i === icon));
+    renderDeck();
     const need = Boolean(Pet.need(pet, now));
     $('call').classList.toggle('on', need);
     $('toy').classList.toggle('calling', need && mode === 'home');
+    // Light up the button that would help.
+    if (mode === 'home') for (const name in ACTIONS) $('do-' + name)?.classList.toggle('glow', name === helper(now));
     $('pause').textContent = pet.paused ? 'Resume' : 'Pause';
-    $('sound').textContent = sound ? 'Sound is on' : 'Sound is off';
-    $('sound').setAttribute('aria-pressed', sound);
+    $('pause-now').textContent = pet.paused ? `${pet.name} is on pause.` : 'Time is running.';
+    $('sound').textContent = sound ? 'Turn off' : 'Turn on';
+    $('sound-now').textContent = sound ? 'Beeps are on.' : 'Beeps are off.';
     document.documentElement.dataset.shell = pet.shell;
+    document.documentElement.dataset.screen = Screen.style;
+    document.querySelectorAll('[name=screen]').forEach((r) => { r.checked = r.value === Screen.style; });
     document.querySelectorAll('[name=shell]').forEach((r) => { r.checked = r.value === pet.shell; });
     if (document.activeElement !== $('name')) $('name').value = pet.name;
     renderAlbum();
     renderPeek(now);
+  }
+
+  function helper(now) {
+    if (!Pet.need(pet, now)) return null;
+    if (Pet.isAsleep(pet, now)) return 'light';
+    if (pet.sick) return 'medicine';
+    if (pet.food === 0) return 'feed';
+    if (pet.fun === 0) return 'play';
+    return pet.poops >= 3 ? 'clean' : null; // for a false alarm you must work it out
   }
 
   /* ---------- the album: every character, hidden until you raise it ---------- */
@@ -437,6 +479,7 @@
   function renderAlbum() {
     const found = pet.album.join();
     if (found === albumShown) return;
+    if (albumShown) $('open-options').classList.add('fresh'); // a new sticker
     albumShown = found;
     $('album').innerHTML = Object.keys(SPRITES).map((form) => {
       const known = pet.album.includes(form);
@@ -460,13 +503,13 @@
     ['lastTick', () => new Date(pet.lastTick).toLocaleTimeString(), 'When the rules last ran. This is how it ages while the page is closed.'],
   ];
   const HELP = {
-    feed: 'Rice fills food, cookies add fun.', light: 'Turn it off at bedtime, 11 PM.',
-    play: 'Catch, Left or Right, and a quiz.', medicine: 'For when the skull appears.',
-    clean: 'Three messes make it sick.', stats: 'Hearts, manners, age and more.',
-    scold: 'Only when it calls for no reason.', call: 'Lights up when it needs you.',
+    feed: 'Rice fills food, cookies add fun.', play: 'Catch, Left or Right, and a quiz.',
+    clean: 'Three messes make it sick.', light: 'Turn it off at bedtime, 11 PM.',
+    medicine: 'For when the skull appears.', stats: 'Hearts, manners, age and the clock.',
+    scold: 'Only when it calls for no reason.',
   };
   $('guide').innerHTML = Object.entries(HELP).map(([name, words]) =>
-    `<div><dt>${Screen.iconSvg(ICONS[name])}${LABELS[name] || 'Attention'}</dt><dd>${words}</dd></div>`).join('');
+    `<div><dt>${Screen.iconSvg(name)}${ACTIONS[name][0]}</dt><dd>${words}</dd></div>`).join('');
 
   const peekBody = $('peek');
   for (const [name, , meaning] of PEEK) {
@@ -518,29 +561,6 @@
   }
 
   /* ---------- wiring up the page ---------- */
-  MENU.forEach((name) => {
-    const button = $('icon-' + name);
-    button.innerHTML = Screen.iconSvg(ICONS[name]);
-    button.addEventListener('click', () => openIcon(name));
-  });
-  $('call').innerHTML = Screen.iconSvg(ICONS.call);
-  // A and C together turn the sound on or off, like the real one.
-  const held = new Set();
-  function hold(letter) {
-    held.add(letter);
-    if (held.has('A') && held.has('C')) { toggleSound(); return true; }
-    return false;
-  }
-  for (const letter of 'ABC') {
-    const button = $('btn-' + letter);
-    let both = false;
-    button.addEventListener('pointerdown', () => { both = hold(letter); });
-    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(end, () => held.delete(letter));
-    button.addEventListener('click', () => { if (both) both = false; else press(letter); });
-  }
-  document.addEventListener('keyup', (event) => held.delete(event.key.toUpperCase()));
-  window.addEventListener('blur', () => held.clear());
-
   // The toy leans a little towards the mouse, so the plastic catches the light.
   const toy = $('toy');
   if (!calm.matches && matchMedia('(hover: hover)').matches) {
@@ -553,12 +573,18 @@
   }
 
   Screen.canvas.addEventListener('click', tapScreen);
+  // In the catch game either half of the whole page works, so on a tablet you
+  // can play with your thumbs. pointerdown is quicker than click.
+  $('scene').addEventListener('pointerdown', (event) => {
+    if (mode !== 'catch' || event.target.closest('button, input')) return;
+    moveCatch(event.clientX < innerWidth / 2 ? -1 : 1);
+  });
   document.addEventListener('keydown', (event) => {
-    if (event.target.matches('input') || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-    const letter = event.key.toUpperCase();
-    if ('ABC'.includes(letter)) { if (!hold(letter)) press(letter); }
-    else if (mode === 'catch' && letter === 'ARROWLEFT') moveCatch(-1);
-    else if (mode === 'catch' && letter === 'ARROWRIGHT') moveCatch(1);
+    if ($('options').open || event.target.matches('input') || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (side && mode === 'catch') moveCatch(side);
+    else if (side && mode === 'guess') makeGuess(side);
+    else if (event.key === 'Escape' && mode !== 'home') stop();
   });
 
   $('name').addEventListener('change', () => {
@@ -568,8 +594,54 @@
     render();
   });
   document.querySelectorAll('[name=shell]').forEach((r) => r.addEventListener('change', () => { pet.shell = r.value; save(); render(); }));
-  $('pause').addEventListener('click', () => { goHome(); act('pause'); });
-  $('skip').addEventListener('click', () => { goHome(); act('skipHour'); });
+  document.querySelectorAll('[name=screen]').forEach((r) => r.addEventListener('change', () => {
+    Screen.style = r.value;
+    try { localStorage.setItem('bytepet-screen', r.value); } catch { /* fine */ }
+    render();
+  }));
+  $('pause').addEventListener('click', () => act('pause'));
+  $('skip').addEventListener('click', () => { $('skip-now').textContent = act('skipHour').say; });
+
+  /* ---------- the options menu ---------- */
+  const options = $('options');
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  function showTab(tab) {
+    for (const t of tabs) {
+      t.setAttribute('aria-selected', t === tab);
+      t.tabIndex = t === tab ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = t !== tab;
+    }
+  }
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => { showTab(tab); beep(660); });
+    tab.addEventListener('keydown', (event) => {
+      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!by) return;
+      event.preventDefault();
+      const next = tabs[(i + by + tabs.length) % tabs.length];
+      showTab(next);
+      next.focus();
+    });
+  });
+  $('open-options').addEventListener('click', () => {
+    goHome();
+    say(greeting());
+    render();
+    $('open-options').classList.remove('fresh');
+    $('confirm').hidden = true;
+    $('skip-now').textContent = '';
+    options.showModal();
+    beep(660, 880);
+  });
+  $('close-options').addEventListener('click', () => options.close());
+
+  // Full screen only works in some browsers, so the button hides elsewhere.
+  $('full-row').hidden = !document.fullscreenEnabled;
+  $('full').addEventListener('click', () => {
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    change.catch(() => { $('full-row').hidden = true; });
+  });
+  document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave' : 'Go full screen'; });
   $('sound').addEventListener('click', toggleSound);
   function toggleSound() {
     sound = !sound;
@@ -588,6 +660,7 @@
     lastForm = 'egg';
     goHome();
     save();
+    options.close();
     say(greeting());
     render();
   });
@@ -608,4 +681,12 @@
     if (online && (!stored || online.savedAt > pet.savedAt)) adopt(online);
     else if (touched) Save.pushOnline(JSON.stringify(pet));
   });
+
+  // The Android app calls this when the tablet's Back button is pressed.
+  // It answers true if there was something here to go back from.
+  window.goBack = () => {
+    if (options.open) { options.close(); return true; }
+    if (mode !== 'home') { stop(); return true; }
+    return false;
+  };
 }

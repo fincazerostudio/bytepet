@@ -91,16 +91,44 @@ const PROPS = {
   note: ['###########', '#ooooooooo#', '#o#####ooo#', '#ooooooooo#', '#o#######o#', '#ooooooooo#', '#o####oo+o#', '#oooooo+++#', '#ooooooo+o#', '###########'],
 };
 
-// The eight icons around the screen, the same jobs as on the 1996 original.
+// Colours for the props, in the order: blank, grey, dark.
+const INKS = new Map([
+  [PROPS.poop, ['#d99a5b', '#a8652f', '#3a2012']],
+  [PROPS.meal, ['#ffffff', '#e2483d', '#4a1512']],
+  [PROPS.snack, ['#f0bd74', '#c98a45', '#5a3214']],
+  [PROPS.medicine, ['#ffffff', '#e2483d', '#24505c']],
+  [PROPS.heart, ['#ffffff', '#ffffff', '#f0365a']],
+  [PROPS.noHeart, ['#ffffff', '#ffffff', '#b7a48c']],
+  [PROPS.skull, ['#ffffff', '#c8c8d8', '#2b2440']],
+  [PROPS.note, ['#ffffff', '#f0365a', '#2f7fd1']],
+  [PROPS.packet, ['#fff6d8', '#ffd23f', '#1f6fb5']],
+  [PROPS.bug, ['#ffffff', '#ffd23f', '#8d1f2f']],
+  [PROPS.arrow, ['#ffffff', '#ffffff', '#e8532f']],
+  [PROPS.minis.food, ['#ffffff', '#ffffff', '#e2483d']],
+  [PROPS.minis.fun, ['#ffffff', '#ffffff', '#2f7fd1']],
+  [PROPS.minis.fuss, ['#ffffff', '#ffffff', '#e8532f']],
+]);
+
+// Colour pictures for the action buttons. One letter is one dot, and COLOURS
+// below says what each letter means.
+const COLOURS = {
+  k: '#1b1512', w: '#ffffff', r: '#f0365a', R: '#b81f42', y: '#ffd23f', o: '#ff9b2f',
+  g: '#4fd07a', b: '#2f7fd1', l: '#e4e0ee', L: '#b3abc8', s: '#8d96a3',
+};
 const ICONS = {
-  feed: ['#.#.#...##', '#.#.#..###', '#.#.#..###', '#####..###', '.###...###', '..#....##.', '..#....#..', '..#....#..', '..#....#..', '..#....#..'],
-  light: ['...####...', '..#....#..', '.#......#.', '.#..##..#.', '.#..##..#.', '..#.##.#..', '...####...', '...####...', '...####...', '....##....'],
-  play: ['..........', '..######..', '.########.', '##.####.##', '#...##.#.#', '##.####.##', '##########', '###....###', '##......##', '..........'],
-  medicine: ['...####...', '...#..#...', '.########.', '.#......#.', '.#..##..#.', '.#.####.#.', '.#.####.#.', '.#..##..#.', '.#......#.', '.########.'],
-  clean: ['.......##.', '......##..', '.....##...', '....##....', '..####....', '.######...', '.#######..', '#.#.#.##..', '#.#.#.#...', '#.#.#.....'],
-  stats: ['..........', '........##', '........##', '....##..##', '....##..##', '....##..##', '##..##..##', '##..##..##', '##..##..##', '..........'],
-  scold: ['.########.', '#........#', '#...##...#', '#...##...#', '#...##...#', '#........#', '#...##...#', '.###..###.', '...#.#....', '...##.....'],
-  call: ['....##....', '...####...', '..######..', '..######..', '..######..', '..######..', '.########.', '##########', '..........', '....##....'],
+  feed: ['....w..w....', '...w..w.....', '....w..w....', '..kkkkkkkk..', '.kwwwwwwwwk.', 'kwwowwwwgwwk', 'kkkkkkkkkkkk', 'krrrrrrrrrrk', '.kRRrrrrrrk.', '..kRRrrrrk..', '...kkkkkk...'],
+  play: ['..kkk..kkk..', '.klllkklllk.', 'kllkllllrllk', 'klkkkllylglk', 'kllkllllbllk', 'kllllllllllk', 'kLllkkkkllLk', 'kLlk....klLk', '.kk......kk.'],
+  clean: ['...kkkk.....', '..kyyyyk....', '.kyykyyk....', 'koyyyyyk..k.', 'kooyyyyk.kyk', '.kkyyyykkyyk', '..kyyyyyyyyk', '..kyyoooyyyk', '..kyyyooyyk.', '...kyyyyyk..', '....kkkkk...'],
+  light: ['....kkkk....', '...kyyyyk...', '..kywwyyyk..', '..kywyyyyk..', '..kyyyyyyk..', '..kyyyyyok..', '...kyyyok...', '....kyyk....', '....kssk....', '....kssk....', '.....kk.....'],
+  medicine: ['.......kkk..', '......krrrk.', '.....krwrrrk', '....krwrrrRk', '...kwrrrrRk.', '..kwwwrrRk..', '.kwwwwwRk...', 'kwwwwwlk....', 'kwwwwlk.....', '.kwllk......', '..kkk.......'],
+  stats: ['..kkk..kkk..', '.krrrkkrrrk.', 'krwwrrrrrrrk', 'krwrrrrrrrRk', 'krrrrrrrrrRk', '.krrrrrrrRk.', '..krrrrrRk..', '...krrrRk...', '....krRk....', '.....kk.....'],
+  scold: ['.kkkkkkkkkk.', 'kwwwwwwwwwwk', 'kwwwwrrwwwwk', 'kwwwwrrwwwwk', 'kwwwwrrwwwwk', 'kwwwwwwwwwwk', 'kwwwwrrwwwwk', 'kwwwwwwwwwwk', '.kkkwwkkkkk.', '...kwk......', '...kk.......'],
+  cookie: ['...kkkkkk...', '..koooookk..', '.koookooook.', 'kookoooookok', 'kooooookoook', 'kookooooooyk', 'koooookooyyk', '.kooooooyyk.', '..kkyyyykk..', '....kkkk....'],
+  catch: ['kkkkkkkkkkkk', 'kkwwwwwwwwkk', 'kwkwwwwwwkwk', 'kwwkwwwwkwwk', 'kwwwkwwkwwwk', 'kwwwwkkwwwwk', 'kwwwwwwwwwwk', 'kkkkkkkkkkkk'],
+  quiz: ['...kkkkkk...', '..kyyyyyyk..', '.kyykkkkyyk.', '.kkkk..kyyk.', '......kyyk..', '.....kyyk...', '....kyyk....', '....kkkk....', '....kyyk....', '....kkkk....'],
+  guess: ['..kk....kk..', '.kwk....kwk.', 'kwwkkkkkkwwk', 'kwwwwwwwwwwk', 'kwwkkkkkkwwk', '.kwk....kwk.', '..kk....kk..'],
+  left: ['.....kk.....', '....kwk.....', '...kwwk.....', '..kwwwkkkkkk', '.kwwwwwwwwwk', 'kwwwwwwwwwwk', '.kwwwwwwwwwk', '..kwwwkkkkkk', '...kwwk.....', '....kwk.....', '.....kk.....'],
+  right: ['.....kk.....', '.....kwk....', '.....kwwk...', 'kkkkkkwwwk..', 'kwwwwwwwwwk.', 'kwwwwwwwwwwk', 'kwwwwwwwwwk.', 'kkkkkkwwwk..', '.....kwwk...', '.....kwk....', '.....kk.....'],
 };
 
 // A tiny 3 by 5 alphabet. Each letter is five rows of three dots.
